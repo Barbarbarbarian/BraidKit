@@ -1,0 +1,20 @@
+## .NET
+bin/
+obj/
+*.user
+*.suo
+*.sln.docstates
+*.nupkg
+
+## JetBrains Rider / .idea
+.idea/
+
+## Publish 产物
+Publish/
+
+## OS
+.DS_Store
+Thumbs.db
+
+## Symlink to external project (not tracked)
+Sequentia
