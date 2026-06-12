@@ -374,6 +374,110 @@ specCmd.SetAction(parseResult =>
 });
 rootCmd.Subcommands.Add(specCmd);
 
+// --- complement ---
+var compCmd = new Command("complement", "Generate complement or reverse complement strand");
+var compFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var compRevOpt = new Option<bool>("--reverse", "-r") { DefaultValueFactory = _ => true, Description = "Reverse complement (default true)" };
+compCmd.Arguments.Add(compFileArg);
+compCmd.Options.Add(compRevOpt);
+compCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(compFileArg)!;
+    var rev = parseResult.GetValue(compRevOpt);
+    Console.WriteLine(ComplementAnalyzer.Analyze(file, rev));
+});
+rootCmd.Subcommands.Add(compCmd);
+
+// --- translate ---
+var transCmd = new Command("translate", "Translate DNA/RNA to protein");
+var transFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var transFrameOpt = new Option<int>("--frame", "-f") { DefaultValueFactory = _ => 0, Description = "Reading frame (0, 1, or 2)" };
+var transAllOpt = new Option<bool>("--all-frames", "-a") { DefaultValueFactory = _ => false, Description = "Translate all 6 frames" };
+transCmd.Arguments.Add(transFileArg);
+transCmd.Options.Add(transFrameOpt);
+transCmd.Options.Add(transAllOpt);
+transCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(transFileArg)!;
+    var frame = parseResult.GetValue(transFrameOpt);
+    var all = parseResult.GetValue(transAllOpt);
+    Console.WriteLine(TranslateAnalyzer.Analyze(file, frame, all));
+});
+rootCmd.Subcommands.Add(transCmd);
+
+// --- orf ---
+var orfCmd = new Command("orf", "Find open reading frames (6-frame scan)");
+var orfFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var orfMinOpt = new Option<int>("--min-length", "-l") { DefaultValueFactory = _ => 100, Description = "Minimum ORF length in bp" };
+orfCmd.Arguments.Add(orfFileArg);
+orfCmd.Options.Add(orfMinOpt);
+orfCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(orfFileArg)!;
+    var minLen = parseResult.GetValue(orfMinOpt);
+    Console.WriteLine(OrfAnalyzer.Analyze(file, minLen));
+});
+rootCmd.Subcommands.Add(orfCmd);
+
+// --- codon-usage ---
+var codonCmd = new Command("codon-usage", "Codon usage frequency and RSCU bias");
+var codonFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var codonFrameOpt = new Option<int>("--frame", "-f") { DefaultValueFactory = _ => 0, Description = "Reading frame (0, 1, or 2)" };
+codonCmd.Arguments.Add(codonFileArg);
+codonCmd.Options.Add(codonFrameOpt);
+codonCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(codonFileArg)!;
+    var frame = parseResult.GetValue(codonFrameOpt);
+    Console.WriteLine(CodonUsageAnalyzer.Analyze(file, frame));
+});
+rootCmd.Subcommands.Add(codonCmd);
+
+// --- gc-profile ---
+var gcCmd = new Command("gc-profile", "GC content sliding window profile");
+var gcFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var gcWinOpt = new Option<int>("--window", "-w") { DefaultValueFactory = _ => 100, Description = "Window size" };
+var gcStepOpt = new Option<int>("--step", "-s") { DefaultValueFactory = _ => 0, Description = "Step size (0 = half window)" };
+gcCmd.Arguments.Add(gcFileArg);
+gcCmd.Options.Add(gcWinOpt);
+gcCmd.Options.Add(gcStepOpt);
+gcCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(gcFileArg)!;
+    var win = parseResult.GetValue(gcWinOpt);
+    var step = parseResult.GetValue(gcStepOpt);
+    Console.WriteLine(GcProfileAnalyzer.Analyze(file, win, step));
+});
+rootCmd.Subcommands.Add(gcCmd);
+
+// --- search ---
+var searchSeqCmd = new Command("search", "Search for IUPAC pattern in sequence");
+var searchSeqFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var searchSeqPatternArg = new Argument<string>("pattern") { Description = "IUPAC pattern (e.g. ATG, ATR, NATG)" };
+var searchSeqRcOpt = new Option<bool>("--include-reverse", "-r") { DefaultValueFactory = _ => false, Description = "Also search reverse complement" };
+searchSeqCmd.Arguments.Add(searchSeqFileArg);
+searchSeqCmd.Arguments.Add(searchSeqPatternArg);
+searchSeqCmd.Options.Add(searchSeqRcOpt);
+searchSeqCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(searchSeqFileArg)!;
+    var pattern = parseResult.GetValue(searchSeqPatternArg)!;
+    var rc = parseResult.GetValue(searchSeqRcOpt);
+    Console.WriteLine(SearchAnalyzer.Analyze(file, pattern, rc));
+});
+rootCmd.Subcommands.Add(searchSeqCmd);
+
+// --- fingerprint ---
+var fpCmd = new Command("fingerprint", "Sequence hash fingerprint (dedup, quick screening)");
+var fpFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+fpCmd.Arguments.Add(fpFileArg);
+fpCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(fpFileArg)!;
+    Console.WriteLine(FingerprintAnalyzer.Analyze(file));
+});
+rootCmd.Subcommands.Add(fpCmd);
+
 // --- helpers ---
 static ISequenceService? CreateService(string db)
 {

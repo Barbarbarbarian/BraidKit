@@ -1,0 +1,140 @@
+using System.Text;
+using BraidKit.Core.IO;
+using BraidKit.Core.Sequences;
+
+namespace BraidKit.Core.Analysis;
+
+public static class OrfAnalyzer
+{
+    private const byte START_CODON = (byte)AminoAcid.Met;
+    private const byte STOP_CODON = (byte)AminoAcid.Stop;
+
+    public static string Analyze(string filePath, int minLength = 100)
+    {
+        var records = SequenceReader.Read(filePath);
+        var sb = new StringBuilder();
+
+        foreach (var record in records)
+        {
+            if (record.Type is not (SequenceType.DNA or SequenceType.RNA))
+            {
+                sb.AppendLine($"# {record.Header}: skipped (not DNA/RNA)");
+                continue;
+            }
+
+            sb.AppendLine($"# {record.Header ?? record.Type.ToString()}");
+            sb.AppendLine($"Length: {record.Length:N0}  Min ORF length: {minLength} bp ({minLength / 3} aa)");
+            sb.AppendLine();
+
+            var allOrfs = new List<OrfInfo>();
+
+            for (int f = 0; f < 3; f++)
+            {
+                FindOrfs(record.Sequence, f, '+', minLength, allOrfs);
+            }
+
+            var rc = NucleotideHelper.GetReverseComplement(record.Sequence);
+            for (int f = 0; f < 3; f++)
+            {
+                FindOrfs(rc, f, '-', minLength, allOrfs);
+            }
+
+            allOrfs.Sort((a, b) => b.Length.CompareTo(a.Length));
+
+            sb.AppendLine($"Total ORFs found: {allOrfs.Count}");
+            sb.AppendLine();
+
+            if (allOrfs.Count == 0)
+            {
+                sb.AppendLine("No ORFs meeting the minimum length criteria.");
+                sb.AppendLine();
+                continue;
+            }
+
+            sb.AppendLine($"  {"#",3}  {"Frame",7}  {"Start",7}  {"End",7}  {"Length",7}  {"Codons",7}  First 5 aa");
+            sb.AppendLine($"  {"---",3}  {"-------",7}  {"-------",7}  {"-------",7}  {"-------",7}  {"-------",7} ----------");
+
+            for (int i = 0; i < allOrfs.Count; i++)
+            {
+                var orf = allOrfs[i];
+                var first5 = orf.Protein.Length >= 5
+                    ? AminoAcidHelper.ToString(orf.Protein.AsSpan(0, 5))
+                    : AminoAcidHelper.ToString(orf.Protein);
+                sb.AppendLine($"  {i + 1,3}  {orf.Frame,7}  {orf.Start,7}  {orf.End,7}  {orf.Length,7}  {orf.Length / 3,7}  {first5}");
+            }
+
+            sb.AppendLine();
+        }
+
+        return sb.ToString();
+    }
+
+    private static void FindOrfs(ReadOnlySpan<byte> seq, int frame, char strand, int minLength, List<OrfInfo> results)
+    {
+        var offset = frame;
+        var codonCount = (seq.Length - offset) / 3;
+
+        int orfStart = -1;
+
+        for (int i = 0; i < codonCount; i++)
+        {
+            var idx = offset + i * 3;
+            var aa = TranslationTable.TranslateCodon(seq.Slice(idx, 3));
+
+            if (aa == START_CODON && orfStart == -1)
+            {
+                orfStart = i;
+            }
+            else if (aa == STOP_CODON && orfStart != -1)
+            {
+                var orfLength = (i - orfStart + 1) * 3;
+                if (orfLength >= minLength)
+                {
+                    var protein = TranslationTable.Translate(seq.Slice(offset + orfStart * 3, orfLength));
+                    var posStart = offset + orfStart * 3 + 1;
+                    var posEnd = offset + (i + 1) * 3;
+
+                    if (strand == '-')
+                    {
+                        posStart = seq.Length - posStart + 1;
+                        posEnd = seq.Length - (offset + orfStart * 3);
+                    }
+
+                    results.Add(new OrfInfo(
+                        Frame: $"{strand}{frame + 1}",
+                        Start: posStart,
+                        End: posEnd,
+                        Length: orfLength,
+                        Protein: protein));
+                }
+                orfStart = -1;
+            }
+        }
+
+        if (orfStart != -1)
+        {
+            var orfLength = (codonCount - orfStart) * 3;
+            if (orfLength >= minLength)
+            {
+                var protein = TranslationTable.Translate(seq.Slice(offset + orfStart * 3, orfLength));
+                var posStart = offset + orfStart * 3 + 1;
+                var posEnd = offset + codonCount * 3;
+
+                if (strand == '-')
+                {
+                    posStart = seq.Length - posStart + 1;
+                    posEnd = seq.Length - (offset + orfStart * 3);
+                }
+
+                results.Add(new OrfInfo(
+                    Frame: $"{strand}{frame + 1}",
+                    Start: posStart,
+                    End: posEnd,
+                    Length: orfLength,
+                    Protein: protein));
+            }
+        }
+    }
+
+    private record OrfInfo(string Frame, int Start, int End, int Length, byte[] Protein);
+}

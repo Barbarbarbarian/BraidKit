@@ -258,6 +258,80 @@ internal class SequenceTools
         catch (Exception ex) { return $"分析失败: {ex.Message}"; }
     }
 
+    // ── Bio-specific tools (M6) ──
+
+    [McpServerTool]
+    [Description("生成互补链或反向互补链。")]
+    public string Complement(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("是否反向互补（默认 true）")] bool reverse = true)
+    {
+        try { return ComplementAnalyzer.Analyze(filePath, reverse); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
+    [Description("将 DNA/RNA 序列翻译为蛋白质。支持单框和六框翻译。")]
+    public string Translate(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("阅读框（0/1/2）")] int frame = 0,
+        [Description("翻译全部 6 框")] bool allFrames = false)
+    {
+        try { return TranslateAnalyzer.Analyze(filePath, frame, allFrames); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
+    [Description("查找开放阅读框（ORF）。扫描全部 6 个阅读框，寻找起始密码子到终止密码子之间的区域。")]
+    public string Orf(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("最小 ORF 长度（bp，默认 100）")] int minLength = 100)
+    {
+        try { return OrfAnalyzer.Analyze(filePath, minLength); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
+    [Description("密码子使用频率表与 RSCU 偏倚分析。")]
+    public string CodonUsage(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("阅读框（0/1/2）")] int frame = 0)
+    {
+        try { return CodonUsageAnalyzer.Analyze(filePath, frame); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
+    [Description("GC 含量滑动窗口剖面。")]
+    public string GcProfile(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("窗口大小（默认 100）")] int windowSize = 100,
+        [Description("步长（0=半窗口）")] int step = 0)
+    {
+        try { return GcProfileAnalyzer.Analyze(filePath, windowSize, step); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
+    [Description("在序列中搜索 IUPAC 模式（支持模糊碱基：N=任意, R=A/G, Y=C/T 等）。")]
+    public string Search(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("IUPAC 搜索模式（如 ATG, ATR, NATG）")] string pattern,
+        [Description("同时搜索反向互补链")] bool includeReverse = false)
+    {
+        try { return SearchAnalyzer.Analyze(filePath, pattern, includeReverse); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
+    [Description("序列哈希指纹。用于去重和快速比对筛选。")]
+    public string Fingerprint(
+        [Description("FASTA/FASTQ 文件路径")] string filePath)
+    {
+        try { return FingerprintAnalyzer.Analyze(filePath); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
     // ── Helpers ──
 
     private static void WriteFastaLines(StreamWriter writer, string seq, int lineLen = 70)

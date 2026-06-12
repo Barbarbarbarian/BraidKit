@@ -1,0 +1,130 @@
+using System.Text;
+using BraidKit.Core.IO;
+using BraidKit.Core.Sequences;
+
+namespace BraidKit.Core.Analysis;
+
+public static class SearchAnalyzer
+{
+    private static readonly byte[][] IupacExpand = BuildIupacExpand();
+
+    public static string Analyze(string filePath, string pattern, bool includeReverse = false)
+    {
+        var records = SequenceReader.Read(filePath);
+        var sb = new StringBuilder();
+
+        var queryBytes = NucleotideHelper.Parse(pattern.ToUpperInvariant());
+        var expanded = ExpandPattern(queryBytes);
+
+        foreach (var record in records)
+        {
+            if (record.Type is not (SequenceType.DNA or SequenceType.RNA))
+            {
+                sb.AppendLine($"# {record.Header}: skipped (not DNA/RNA)");
+                continue;
+            }
+
+            sb.AppendLine($"# {record.Header ?? record.Type.ToString()}");
+            sb.AppendLine($"Pattern: {pattern}  Length: {queryBytes.Length}");
+            sb.AppendLine($"Include reverse complement: {includeReverse}");
+            sb.AppendLine();
+
+            SearchInSequence(sb, record, expanded, queryBytes.Length, pattern, "+");
+
+            if (includeReverse)
+            {
+                var rcPattern = NucleotideHelper.GetReverseComplement(queryBytes);
+                var rcExpanded = ExpandPattern(rcPattern);
+                var rcStr = NucleotideHelper.ToString(rcPattern, record.Type);
+                SearchInSequence(sb, record, rcExpanded, rcPattern.Length, $"{rcStr} (rev-comp)", "+");
+            }
+
+            sb.AppendLine();
+        }
+
+        return sb.ToString();
+    }
+
+    private static void SearchInSequence(StringBuilder sb, SequenceRecord record,
+        byte[][] expanded, int patternLen, string patternDesc, string strand)
+    {
+        var hits = new List<int>();
+        for (int i = 0; i <= record.Length - patternLen; i++)
+        {
+            if (MatchesAt(record.Sequence, i, expanded, patternLen))
+                hits.Add(i);
+        }
+
+        sb.AppendLine($"--- Pattern: {patternDesc} ({hits.Count} hits on {strand} strand) ---");
+
+        if (hits.Count == 0)
+        {
+            sb.AppendLine("  No matches found.");
+            return;
+        }
+
+        sb.AppendLine($"  {"Pos",8}  Context");
+        sb.AppendLine($"  {"--------",8}  -------");
+
+        var showHits = hits.Take(50).ToList();
+        foreach (var pos in showHits)
+        {
+            var ctxStart = Math.Max(0, pos - 5);
+            var ctxEnd = Math.Min(record.Length, pos + patternLen + 5);
+            var ctx = record.Sequence.AsSpan(ctxStart, ctxEnd - ctxStart);
+            var ctxStr = NucleotideHelper.ToString(ctx, record.Type);
+            var matchStart = pos - ctxStart;
+            var highlight = new string(' ', matchStart) + new string('^', patternLen);
+            sb.AppendLine($"  {pos + 1,8}  {ctxStr}");
+            sb.AppendLine($"  {"",8}  {highlight}");
+        }
+
+        if (hits.Count > 50)
+            sb.AppendLine($"  ... and {hits.Count - 50} more hits");
+    }
+
+    private static bool MatchesAt(ReadOnlySpan<byte> seq, int pos, byte[][] expanded, int len)
+    {
+        for (int i = 0; i < len; i++)
+        {
+            if (!expanded[i].Contains(seq[pos + i]))
+                return false;
+        }
+        return true;
+    }
+
+    private static byte[][] ExpandPattern(byte[] pattern)
+    {
+        var result = new byte[pattern.Length][];
+        for (int i = 0; i < pattern.Length; i++)
+        {
+            var idx = Math.Min(pattern[i], (byte)15);
+            result[i] = IupacExpand[idx];
+        }
+        return result;
+    }
+
+    private static byte[][] BuildIupacExpand()
+    {
+        var map = new byte[16][];
+        map[0] = [(byte)Nucleotide.A];
+        map[1] = [(byte)Nucleotide.T];
+        map[2] = [(byte)Nucleotide.C];
+        map[3] = [(byte)Nucleotide.G];
+        map[4] = map[0]; // N → expanded at runtime
+        map[5] = [(byte)Nucleotide.A, (byte)Nucleotide.G]; // R
+        map[6] = [(byte)Nucleotide.C, (byte)Nucleotide.T]; // Y
+        map[7] = [(byte)Nucleotide.C, (byte)Nucleotide.G]; // S
+        map[8] = [(byte)Nucleotide.A, (byte)Nucleotide.T]; // W
+        map[9] = [(byte)Nucleotide.G, (byte)Nucleotide.T]; // K
+        map[10] = [(byte)Nucleotide.A, (byte)Nucleotide.C]; // M
+        map[11] = [(byte)Nucleotide.C, (byte)Nucleotide.G, (byte)Nucleotide.T]; // B
+        map[12] = [(byte)Nucleotide.A, (byte)Nucleotide.G, (byte)Nucleotide.T]; // D
+        map[13] = [(byte)Nucleotide.A, (byte)Nucleotide.C, (byte)Nucleotide.T]; // H
+        map[14] = [(byte)Nucleotide.A, (byte)Nucleotide.C, (byte)Nucleotide.G]; // V
+        map[15] = [(byte)Nucleotide.Gap]; // Gap
+        // N = any base
+        map[4] = [(byte)Nucleotide.A, (byte)Nucleotide.T, (byte)Nucleotide.C, (byte)Nucleotide.G];
+        return map;
+    }
+}
