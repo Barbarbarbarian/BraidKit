@@ -269,3 +269,164 @@ interface ISequenceService {
 | M4 | ncd + phylogeny | 系统发育分析 |
 | M5 | bpe + lz + wavelet 等高级工具 | 完整分析套件 |
 | M6 | orf + translate + search 等生物扩展 | 生物特异性功能 |
+| M7 | morph-stem + seq-diff + report | 高级对比与一键报告 |
+| M8 | 修复 + 体验优化 | 修复实弹演习暴露的问题 |
+
+## M8：修复 + 体验优化
+
+基于 H5N1 人畜共患风险评估和逆转录病毒比较两次"实弹演习"中暴露的问题。
+
+### 来源
+
+- **H5N1 演习**（13 条序列，PB2 + HA 双节段分析）：暴露了 frame/翻译/坐标映射的硬伤
+- **逆转录病毒演习**（4 条 9-10kb 全基因组）：暴露了输出信息密度不均和工具参数问题
+
+### P0：阻塞性问题（必须修复）
+
+#### 1. translate 支持任意 frame
+
+**问题：** translate 只支持 frame +1（从位置 0 读）。流感 HA 基因在 frame +2，大量细菌/病毒基因在 frame +2/+3，完全无法翻译。H5N1 演习中最终未能确认 HA Q226L/G228S 受体结合位点状态。
+
+**方案：** translate 加 `--frame <1|2|3>` 参数（1-based，对应从核苷酸位置 0/1/2 开始读取）。
+
+**实现位置：**
+- `BraidKit.Core/src/Analysis/TranslateAnalyzer.cs`：Frame 参数传入翻译逻辑
+- `BraidKit.CLI/src/Program.cs`：translate 命令加 `--frame` 选项
+- `BraidKit.MCP/src/Tools/SequenceTools.cs`：Translate MCP tool 加 frame 参数
+
+**影响范围：** translate 命令、report 中调用 translate 的部分（codon-usage / orf）
+
+#### 2. seq-diff 支持不等长序列
+
+**问题：** H5N1 牛 PB2（2341bp）vs 人 PB2（2316bp），seq-diff 直接报 "Value out of range"。流感病毒经常有插入/缺失，不等长是常态而非例外。
+
+**方案：** seq-diff 比较到 min(lenA, lenB)，输出长度差异警告（已有 warning 但仍崩溃）。修复边界检查逻辑。
+
+**实现位置：** `BraidKit.Core/src/Analysis/SequenceDiffAnalyzer.cs` 边界检查
+
+#### 3. ORF 自动检测 + 坐标映射
+
+**问题：** 精确定位"蛋白质第 627 位氨基酸"需要手算 ORF start + 626×3，反复调整 3-4 次才定位成功。这是突变位点分析最常见的操作，必须简化。
+
+**方案：** 新增 `locate` 子命令，接受氨基酸坐标，自动输出核苷酸区间和翻译结果：
+
+```
+braidkit locate file.fasta --aa 627 --context 5
+# 输出：
+#   ORF: frame +1, start 28, end 2307 (760 aa)
+#   AA 627: nt 1906-1908, codon GAA → E (Glu)
+#   Context (622-632): ...CCA CCG GAA CAG AGT AGA...
+#                            ^^^ 627
+#   Translation: PP-E-QSR = PPEQSRLQF
+```
+
+自动检测最长 ORF 的 frame 和起始位置，然后映射。
+
+**实现位置：**
+- 新增 `BraidKit.Core/src/Analysis/LocateAnalyzer.cs`
+- 新增 CLI 子命令 `locate`
+- 新增 MCP tool `locate`
+
+### P1：体验改进（应该修复）
+
+#### 4. 输出降噪
+
+**问题：**
+- `autocorr -l 200` 输出 200 行，其中 ~195 行是噪声（Z-score=0），只有 5-6 个峰有用
+- `run-length` 对 10kb 序列输出上千行，绝大多数是 run=3 的普通同聚物
+- H5N1 的 2.3kb PB2 序列 run-length 输出就很合理，但逆转录病毒的 10kb 全基因组输出过多
+
+**方案：**
+- autocorr：默认只输出 Z-score ≥ 2 的行（峰值），加 `--full` 显示全部。当前输出的 Peaks 段已经很好，问题是上面那个完整的 lag 表格
+- run-length：默认只显示 run ≥ 5 的条目（或取 top N），加 `--all` 显示全部
+
+**实现位置：** `AutocorrelationAnalyzer.cs`、`RunLengthAnalyzer.cs` 的 FormatOutput 方法
+
+#### 5. search --translate（蛋白质层面搜索）
+
+**问题：** "PB2 第 627 位是 E 还是 K？"这种问题，需要先脑内翻译成 CCAGAA / CCAAAG 再搜索，还要考虑密码子简并和 frame。用户想搜的是蛋白质序列 PEQSR / PKQSR。
+
+**方案：** `search` 加 `--translate` 标志，先将序列翻译为蛋白质字符串，然后在蛋白质序列上搜索。结合 `--frame` 参数指定翻译框。
+
+```
+braidkit search file.fasta "PEQSR" --translate --frame 2
+```
+
+**实现位置：** `SearchAnalyzer.cs` 加 translate 路径，复用 `TranslateAnalyzer` 的翻译逻辑
+
+#### 6. report 输出格式优化
+
+**问题：**
+- 逆转录病毒（9-10kb）和流感节段（1.7-2.3kb）的信息密度需求不同，但 report 输出格式完全一样
+- GC Profile 的 segment 数量对长序列过多
+
+**方案：**
+- report 根据 GC Profile 段数自动调整（已有 auto-scaling，但 report 调用时未利用）
+- Entropy 的条件熵曲线在 report 中不显示（已经压缩为 H(n|n-1) 数字行）
+
+**实现位置：** `ReportAnalyzer.cs` 的 GC Profile 和 Entropy 输出段
+
+### P2：锦上添花（有时间再做）
+
+#### 7. ncd / phylogeny 输入文件名简写
+
+**问题：** `ncd Samples/H5N1_study/PX831491.1.fasta Samples/H5N1_study/PQ790155.1.fasta ...` 路径太长，6 个文件时命令行不可读。
+
+**方案：** 支持目录参数 + glob 模式：
+
+```
+braidkit ncd Samples/H5N1_study/*.fasta
+braidkit phylogeny Samples/H5N1_study/ --pattern "PB2*"
+```
+
+#### 8. BPE-PMI 参数自动调优
+
+**问题：** `pmi --mode bpe -v 64 -w 20` 的 vocab 和 window 参数对不同长度序列需要手动调整。2.3kb 的 PB2 和 10kb 的逆转录病毒最优参数不同。
+
+**方案：** `--vocab 0` 和 `--window 0` 时自动根据序列长度选择：
+- <1kb: vocab=32, window=10
+- 1-5kb: vocab=64, window=20
+- 5-20kb: vocab=128, window=50
+- >20kb: vocab=256, window=100
+
+#### 9. LZ77 输出添加最长匹配信息
+
+**问题：** LZ77 分析只显示 top N 匹配长度分布，但不显示最长匹配的上下文（对 LTR 检测很有用）。
+
+**方案：** 额外输出一行 "Max match: N bp at position X (distance Y)"，附带 20bp context。
+
+### 实施优先级
+
+| 优先级 | 项目 | 预计工作量 | 依赖 |
+|--------|------|-----------|------|
+| P0-1 | translate --frame | 小 | 无 |
+| P0-2 | seq-diff 不等长修复 | 小 | 无 |
+| P0-3 | locate 子命令 | 中 | translate --frame |
+| P1-4 | 输出降噪 | 小 | 无 |
+| P1-5 | search --translate | 中 | translate --frame |
+| P1-6 | report 优化 | 小 | 无 |
+| P2-7 | ncd glob 输入 | 小 | 无 |
+| P2-8 | BPE-PMI 自动调优 | 小 | 无 |
+| P2-9 | LZ77 最长匹配 | 小 | 无 |
+
+### 验收标准
+
+每个 P0/P1 修复后，用 H5N1 数据集重跑以下验证：
+
+```
+# P0-1: HA frame +2 翻译
+braidkit translate Samples/H5N1_study/PX831494.1.fasta --frame 2 --start 690 --end 720
+# 期望：能看到 QSG 或 QLG 等受体结合位点 motif
+
+# P0-2: 不等长 seq-diff
+braidkit seq-diff Samples/H5N1_study/PX831491.1.fasta -b Samples/H5N1_study/PQ790155.1.fasta
+# 期望：正常运行，显示差异 + 长度差异警告
+
+# P0-3: locate 定位 E627
+braidkit locate Samples/H5N1_study/PX831491.1.fasta --aa 627 --context 5
+# 期望：直接输出 "AA 627: GAA → E (Glu)"，无需手算
+
+# P1-5: 蛋白质搜索
+braidkit search Samples/H5N1_study/PX831491.1.fasta "PEQSR" --translate --frame 2
+# 期望：找到匹配位置
+```

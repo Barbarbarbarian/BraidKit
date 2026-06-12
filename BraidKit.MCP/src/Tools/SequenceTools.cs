@@ -280,14 +280,16 @@ internal class SequenceTools
         => McpOutput.Truncate(GcProfileAnalyzer.Analyze(filePath, windowSize, step, start, end));
 
     [McpServerTool]
-    [Description("在序列中搜索 IUPAC 模式（支持模糊碱基：N=任意, R=A/G, Y=C/T 等）。")]
+    [Description("在序列中搜索 IUPAC 模式（支持模糊碱基：N=任意, R=A/G, Y=C/T 等）。translate=true 时在翻译后的蛋白质中搜索氨基酸模式。")]
     public string Search(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
-        [Description("IUPAC 搜索模式（如 ATG, ATR, NATG）")] string pattern,
+        [Description("IUPAC 搜索模式（如 ATG, ATR, NATG）。translate 时为氨基酸字母（如 M, KEL）")] string pattern,
         [Description("同时搜索反向互补链")] bool includeReverse = false,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(SearchAnalyzer.Analyze(filePath, pattern, includeReverse, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("在翻译后的蛋白质中搜索")] bool translate = false,
+        [Description("翻译阅读框（0/1/2），translate=true 时使用")] int frame = 0)
+        => McpOutput.Truncate(SearchAnalyzer.Analyze(filePath, pattern, includeReverse, start, end, translate, frame));
 
     [McpServerTool]
     [Description("序列哈希指纹。用于去重和快速比对筛选。")]
@@ -318,6 +320,16 @@ internal class SequenceTools
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
         [Description("区域结束（1-based，0=全序列）")] int end = 0)
         => McpOutput.Truncate(SequenceDiffAnalyzer.Analyze(fileA, fileB, context, start, end));
+
+    [McpServerTool]
+    [Description("定位氨基酸在 DNA/RNA 序列中的位置。自动寻找最长 ORF，显示目标氨基酸的密码子坐标和翻译上下文。")]
+    public string Locate(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("氨基酸位置（1-based，在最长 ORF 的翻译产物中）")] int aminoAcidPosition,
+        [Description("上下文密码子数（默认 5）")] int context = 5,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(LocateAnalyzer.Analyze(filePath, aminoAcidPosition, context, start, end));
 
     [McpServerTool]
     [Description("一键生成序列综合分析报告。包含组成统计、GC 剖面、指纹、熵、密码子使用、ORF 等概览。")]

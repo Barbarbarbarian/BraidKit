@@ -18,39 +18,37 @@ public static class ReportAnalyzer
             if (records.Count == 0) return "Error: No sequences found.";
 
             var sb = new StringBuilder();
+            var totalLen = records.Sum(r => r.Length);
+            var dnaCount = records.Count(r => r.Type is SequenceType.DNA or SequenceType.RNA);
+            var protCount = records.Count(r => r.Type is SequenceType.Protein);
 
-            sb.AppendLine("╔══════════════════════════════════════════════╗");
-            sb.AppendLine("║        BraidKit Sequence Analysis Report     ║");
-            sb.AppendLine("╚══════════════════════════════════════════════╝");
+            sb.AppendLine("BraidKit Sequence Analysis Report");
+            sb.AppendLine($"  Records: {records.Count}  Total: {totalLen:N0}bp  DNA/RNA: {dnaCount}  Protein: {protCount}");
+            sb.AppendLine(new string('-', 60));
             sb.AppendLine();
 
-            foreach (var record in records)
+            for (int idx = 0; idx < records.Count; idx++)
             {
-                sb.AppendLine($"═ {record.Header ?? record.Type.ToString()} ═");
-                sb.AppendLine($"  Type: {record.Type}  Length: {record.Length:N0} {GetTypeLabel(record.Type)}");
+                var r = records[idx];
+                var shortHeader = (r.Header ?? r.Type.ToString()).Length > 60
+                    ? r.Header![..57] + "..."
+                    : r.Header ?? r.Type.ToString();
+                sb.AppendLine($"[{idx + 1}] {shortHeader}");
+                sb.AppendLine($"  Type: {r.Type}  Length: {r.Length:N0} {GetTypeLabel(r.Type)}");
 
-                if (record.Qualities is not null)
-                    sb.AppendLine($"  Quality scores: {record.Qualities.Length:N0}");
+                if (r.Qualities is not null)
+                    sb.AppendLine($"  Qual: {r.Qualities.Length:N0} scores");
 
-                sb.AppendLine();
-
-                sb.AppendLine(Summary(record));
-                sb.AppendLine(GcSummary(record));
-
-                if (record.Type is SequenceType.DNA or SequenceType.RNA)
+                sb.AppendLine(SummaryLine(r));
+                if (r.Type is SequenceType.DNA or SequenceType.RNA)
+                    sb.AppendLine(GcProfileLine(r));
+                sb.AppendLine(FingerprintLine(r));
+                sb.AppendLine(EntropyLine(r));
+                if (r.Type is SequenceType.DNA or SequenceType.RNA)
                 {
-                    sb.AppendLine(FingerprintSection(record));
-                    sb.AppendLine(EntropySection(record));
-                    sb.AppendLine(CodonSection(record));
-                    sb.AppendLine(OrfSection(record));
+                    if (r.Length >= 3) sb.AppendLine(CodonLine(r));
+                    if (r.Length >= 300) sb.AppendLine(OrfLine(r));
                 }
-                else if (record.Type == SequenceType.Protein)
-                {
-                    sb.AppendLine(FingerprintSection(record));
-                    sb.AppendLine(EntropySection(record));
-                }
-
-                sb.AppendLine("═".PadRight(50, '═'));
                 sb.AppendLine();
             }
 
@@ -62,11 +60,8 @@ public static class ReportAnalyzer
         }
     }
 
-    private static string Summary(SequenceRecord record)
+    private static string SummaryLine(SequenceRecord record)
     {
-        var sb = new StringBuilder();
-        sb.AppendLine("── Composition ──");
-
         var counts = new int[256];
         foreach (var b in record.Sequence) counts[b]++;
 
@@ -76,31 +71,16 @@ public static class ReportAnalyzer
             var at = counts[0] + counts[1];
             var n = gc + at;
             var total = record.Length;
-            sb.AppendLine($"  A: {counts[0],7:N0} ({(double)counts[0] / total * 100,5:F1}%)");
-            sb.AppendLine($"  T: {counts[1],7:N0} ({(double)counts[1] / total * 100,5:F1}%)");
-            sb.AppendLine($"  G: {counts[2],7:N0} ({(double)counts[2] / total * 100,5:F1}%)");
-            sb.AppendLine($"  C: {counts[3],7:N0} ({(double)counts[3] / total * 100,5:F1}%)");
-            sb.AppendLine($"  N: {total - n,7:N0} ({(double)(total - n) / total * 100,5:F1}%)");
-            sb.AppendLine($"  GC%: {(n > 0 ? (double)gc / n * 100 : 0):F2}%");
-        }
-        else
-        {
-            var distinct = counts.Count(c => c > 0);
-            sb.AppendLine($"  Distinct residues: {distinct}/20");
-            sb.AppendLine($"  Total length: {record.Length:N0} aa");
+            var gcPct = n > 0 ? (double)gc / n * 100 : 0;
+            return $"  Comp: A={counts[0]:N0} T={counts[1]:N0} G={counts[2]:N0} C={counts[3]:N0} N={total - n:N0}  GC%={gcPct:F1}%";
         }
 
-        sb.AppendLine();
-        return sb.ToString();
+        var distinct = counts.Count(c => c > 0);
+        return $"  Residues: {distinct}/20  Length: {record.Length:N0}aa";
     }
 
-    private static string GcSummary(SequenceRecord record)
+    private static string GcProfileLine(SequenceRecord record)
     {
-        if (record.Type is not (SequenceType.DNA or SequenceType.RNA)) return "";
-
-        var sb = new StringBuilder();
-        sb.AppendLine("── GC Profile ──");
-
         var len = record.Length;
         var window = len < 2000 ? 50 : len < 20000 ? 200 : len < 200000 ? 1000 : 5000;
         var step = window / 2;
@@ -120,30 +100,21 @@ public static class ReportAnalyzer
             if (n > 0) gcValues.Add((double)gc / n * 100);
         }
 
-        if (gcValues.Count > 0)
-        {
-            sb.AppendLine($"  Window: {window}bp  Windows: {gcValues.Count}");
-            sb.AppendLine($"  GC min: {gcValues.Min():F1}%  avg: {gcValues.Average():F1}%  max: {gcValues.Max():F1}%");
-            sb.AppendLine($"  StdDev: {StdDev(gcValues):F1}%");
-        }
+        if (gcValues.Count == 0) return "";
 
-        sb.AppendLine();
-        return sb.ToString();
+        var sd = StdDev(gcValues);
+        return $"  GC@({window}bp): {gcValues.Min():F1}%/{gcValues.Average():F1}%/{gcValues.Max():F1}%  sd={sd:F1}%  windows={gcValues.Count}";
     }
 
-    private static string FingerprintSection(SequenceRecord record)
+    private static string FingerprintLine(SequenceRecord record)
     {
-        var sb = new StringBuilder();
-        sb.AppendLine("── Fingerprint ──");
-        sb.AppendLine(FingerprintAnalyzer.AnalyzeFromRecord(record));
-        return sb.ToString();
+        var md5 = ComputeHash(record.Sequence, "MD5");
+        var sha256 = ComputeHash(record.Sequence, "SHA256");
+        return $"  FP: MD5={md5}  SHA256={sha256}";
     }
 
-    private static string EntropySection(SequenceRecord record)
+    private static string EntropyLine(SequenceRecord record)
     {
-        var sb = new StringBuilder();
-        sb.AppendLine("── Entropy ──");
-
         var signal = record.Type == SequenceType.DNA
             ? record.ToNumeric(NumericEncoding.GCBias)
             : NumericEncoder.Encode(record.Sequence, record.Type, NumericEncoding.RawNumeric);
@@ -158,28 +129,87 @@ public static class ReportAnalyzer
         foreach (var count in counts.Values) { var p = count / n; entropy -= p * Math.Log2(p); }
 
         var norm = entropy / hMax * 100;
-        sb.AppendLine($"  Shannon: {entropy:F4} bits/symbol (max {hMax:F2})");
-        sb.AppendLine($"  Normalized: {norm:F1}%");
 
         var curve = Sequentia.Analysis.NgramAnalyzer.ConditionalEntropyCurve<byte>(record.Sequence, 4);
-        sb.AppendLine($"  H(1)={curve[0].H:F3}  H(2|1)={curve[1].H:F3}  H(3|2)={curve[2].H:F3}  H(4|3)={curve[3].H:F3}");
-
-        sb.AppendLine();
-        return sb.ToString();
+        return $"  H={entropy:F4} ({norm:F1}%)  H(1)={curve[0].H:F3}  H(2|1)={curve[1].H:F3}  H(3|2)={curve[2].H:F3}  H(4|3)={curve[3].H:F3}";
     }
 
-    private static string CodonSection(SequenceRecord record)
+    private static string CodonLine(SequenceRecord record)
     {
-        if (record.Length < 3) return "";
-        return "── Codon Usage (frame 0) ──\n" + CodonUsageAnalyzer.AnalyzeFromRecord(record, 0) + "\n";
+        var offset = 0;
+        var codonCount = (record.Length - offset) / 3;
+        var counts = new int[64];
+        var totalCodons = 0;
+
+        var bases = new[] { (byte)Nucleotide.A, (byte)Nucleotide.T, (byte)Nucleotide.C, (byte)Nucleotide.G };
+        var baseChars = new[] { 'A', 'T', 'C', 'G' };
+
+        for (int i = 0; i < codonCount; i++)
+        {
+            var idx = offset + i * 3;
+            var b0 = record.Sequence[idx];
+            var b1 = record.Sequence[idx + 1];
+            var b2 = record.Sequence[idx + 2];
+            if (b0 > 3 || b1 > 3 || b2 > 3) continue;
+            counts[b0 * 16 + b1 * 4 + b2]++;
+            totalCodons++;
+        }
+
+        if (totalCodons == 0) return "";
+
+        var aaGroups = new Dictionary<byte, List<(string Codon, int Count)>>();
+        for (int i = 0; i < 64; i++)
+        {
+            var b0 = (byte)(i / 16);
+            var b1 = (byte)((i / 4) % 4);
+            var b2 = (byte)(i % 4);
+            var codonSpan = new[] { bases[b0], bases[b1], bases[b2] }.AsSpan();
+            var aa = TranslationTable.TranslateCodon(codonSpan);
+            var codonStr = $"{baseChars[b0]}{baseChars[b1]}{baseChars[b2]}";
+            if (!aaGroups.ContainsKey(aa)) aaGroups[aa] = new List<(string, int)>();
+            aaGroups[aa].Add((codonStr, counts[i]));
+        }
+
+        var topAa = aaGroups
+            .Where(g => g.Key != (byte)AminoAcid.Stop)
+            .Select(g => (Aa: g.Key, Codons: g.Value, Total: g.Value.Sum(c => c.Count)))
+            .Where(g => g.Total > 0)
+            .OrderByDescending(g => g.Total)
+            .Take(5);
+
+        var parts = new List<string>();
+        foreach (var aa in topAa)
+        {
+            var groupTotal = aa.Total;
+            var aaChar = AminoAcidHelper.GetChar(aa.Aa);
+            var top3 = aa.Codons.OrderByDescending(g => g.Count).Take(3);
+            var codons = string.Join(" ", top3.Select(g => $"{g.Codon}({(double)g.Count / groupTotal * 100:F0}%)"));
+            parts.Add($"{aaChar}({groupTotal}:{codons})");
+        }
+
+        return $"  Codon(f0): total={totalCodons}  {string.Join("  ", parts)}";
     }
 
-    private static string OrfSection(SequenceRecord record)
+    private static string OrfLine(SequenceRecord record)
     {
-        if (record.Length < 100) return "";
-        var orfOutput = OrfAnalyzer.AnalyzeFromRecord(record, 300);
-        if (string.IsNullOrWhiteSpace(orfOutput)) return "";
-        return "── Long ORFs (≥300bp) ──\n" + orfOutput + "\n";
+        var minLength = 300;
+        var results = OrfAnalyzer.AnalyzeFromRecord(record, minLength);
+        if (string.IsNullOrWhiteSpace(results)) return "";
+
+        var lines = results.Trim().Split('\n');
+        var topLines = lines.Take(2);
+        return $"  ORF: {string.Join(" | ", topLines).Trim()}";
+    }
+
+    private static string ComputeHash(byte[] data, string algorithm)
+    {
+        byte[] hash = algorithm switch
+        {
+            "MD5" => System.Security.Cryptography.MD5.HashData(data),
+            "SHA256" => System.Security.Cryptography.SHA256.HashData(data),
+            _ => throw new ArgumentException($"Unsupported hash: {algorithm}"),
+        };
+        return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
     private static double StdDev(List<double> values)

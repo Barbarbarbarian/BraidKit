@@ -43,6 +43,7 @@ public static class RunLengthAnalyzer
                     sb.AppendLine("  Symbol  Position  Length  Context");
 
                     var seq = record.Sequence;
+                    var runEntries = new List<(byte symbol, int runStart, int runLen, string context)>();
                     for (int i = 0; i < seq.Length;)
                     {
                         int runStart = i;
@@ -52,16 +53,24 @@ public static class RunLengthAnalyzer
 
                         if (runLen >= Math.Max(3, profile.AverageRun * 2))
                         {
-                            var sym = record.Type == SequenceType.Protein
-                                ? AminoAcidHelper.GetChar(symbol).ToString()
-                                : NucleotideHelper.GetChar(symbol).ToString();
                             var contextStart = Math.Max(0, runStart - 3);
                             var contextEnd = Math.Min(seq.Length, i + 3);
                             var context = BuildContext(seq, contextStart, contextEnd, runStart, i, record.Type);
-
-                            sb.AppendLine($"  {sym,-6}  {runStart + 1,8}  {runLen,6}  {context}");
+                            runEntries.Add((symbol, runStart, runLen, context));
                         }
                     }
+
+                    var topRuns = runEntries.OrderByDescending(r => r.runLen).Take(30).OrderBy(r => r.runStart).ToList();
+                    foreach (var entry in topRuns)
+                    {
+                        var sym = record.Type == SequenceType.Protein
+                            ? AminoAcidHelper.GetChar(entry.symbol).ToString()
+                            : NucleotideHelper.GetChar(entry.symbol).ToString();
+                        sb.AppendLine($"  {sym,-6}  {entry.runStart + 1,8}  {entry.runLen,6}  {entry.context}");
+                    }
+
+                    if (runEntries.Count > 30)
+                        sb.AppendLine($"  ... and {runEntries.Count - 30} more (use full output for complete list)");
                 }
 
                 sb.AppendLine();

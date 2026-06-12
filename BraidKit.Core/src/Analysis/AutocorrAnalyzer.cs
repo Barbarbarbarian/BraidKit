@@ -51,11 +51,13 @@ public static class AutocorrAnalyzer
                 sb.AppendLine("  Lag   Value      Z-Score");
                 sb.AppendLine("  ----  --------   --------");
 
-                for (int i = 0; i < normalized.Length; i++)
+                sb.AppendLine($"  {0,4}  {normalized[0],8:F4}  {0,8:F2}");
+
+                for (int i = 1; i < normalized.Length; i++)
                 {
                     var peak = result.Peaks.FirstOrDefault(p => p.Lag == i);
-                    var marker = peak is not null ? " ★" : "";
-                    sb.AppendLine($"  {i,4}  {normalized[i],8:F4}  {peak?.ZScore ?? 0,8:F2}{marker}");
+                    if (peak is not null)
+                        sb.AppendLine($"  {i,4}  {normalized[i],8:F4}  {peak.ZScore,8:F2} ★");
                 }
 
                 if (result.Peaks.Count > 0)

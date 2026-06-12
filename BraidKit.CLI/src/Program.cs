@@ -530,9 +530,13 @@ var searchSeqCmd = new Command("search", "Search for IUPAC pattern in sequence")
 var searchSeqFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
 var searchSeqPatternArg = new Argument<string>("pattern") { Description = "IUPAC pattern (e.g. ATG, ATR, NATG)" };
 var searchSeqRcOpt = new Option<bool>("--include-reverse", "-r") { DefaultValueFactory = _ => false, Description = "Also search reverse complement" };
+var searchSeqTranslateOpt = new Option<bool>("--translate", "-t") { DefaultValueFactory = _ => false, Description = "Search in translated protein (pattern = amino acid letters)" };
+var searchSeqFrameOpt = new Option<int>("--frame", "-f") { DefaultValueFactory = _ => 0, Description = "Reading frame for --translate (0, 1, or 2)" };
 searchSeqCmd.Arguments.Add(searchSeqFileArg);
 searchSeqCmd.Arguments.Add(searchSeqPatternArg);
 searchSeqCmd.Options.Add(searchSeqRcOpt);
+searchSeqCmd.Options.Add(searchSeqTranslateOpt);
+searchSeqCmd.Options.Add(searchSeqFrameOpt);
 searchSeqCmd.Options.Add(regionStartOpt);
 searchSeqCmd.Options.Add(regionEndOpt);
 searchSeqCmd.SetAction(parseResult =>
@@ -542,7 +546,9 @@ searchSeqCmd.SetAction(parseResult =>
     var rc = parseResult.GetValue(searchSeqRcOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(SearchAnalyzer.Analyze(file, pattern, rc, start, end));
+    var translate = parseResult.GetValue(searchSeqTranslateOpt);
+    var frame = parseResult.GetValue(searchSeqFrameOpt);
+    Console.WriteLine(SearchAnalyzer.Analyze(file, pattern, rc, start, end, translate, frame));
 });
 rootCmd.Subcommands.Add(searchSeqCmd);
 
@@ -608,6 +614,27 @@ sdCmd.SetAction(parseResult =>
     Console.WriteLine(SequenceDiffAnalyzer.Analyze(fileA, fileB, ctx, start, end));
 });
 rootCmd.Subcommands.Add(sdCmd);
+
+// --- locate ---
+var locCmd = new Command("locate", "Locate an amino acid position in a DNA/RNA sequence");
+var locFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var locAaOpt = new Option<int>("--aa", "-a") { Description = "Amino acid position (1-based)" };
+var locCtxOpt = new Option<int>("--context", "-c") { DefaultValueFactory = _ => 5, Description = "Context codons around target" };
+locCmd.Arguments.Add(locFileArg);
+locCmd.Options.Add(locAaOpt);
+locCmd.Options.Add(locCtxOpt);
+locCmd.Options.Add(regionStartOpt);
+locCmd.Options.Add(regionEndOpt);
+locCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(locFileArg)!;
+    var aa = parseResult.GetValue(locAaOpt);
+    var ctx = parseResult.GetValue(locCtxOpt);
+    var start = parseResult.GetValue(regionStartOpt);
+    var end = parseResult.GetValue(regionEndOpt);
+    Console.WriteLine(LocateAnalyzer.Analyze(file, aa, ctx, start, end));
+});
+rootCmd.Subcommands.Add(locCmd);
 
 // --- report ---
 var rptCmd = new Command("report", "One-command comprehensive sequence analysis report");
