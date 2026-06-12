@@ -1,0 +1,98 @@
+using System.Text.Json;
+
+namespace BraidKit.Core.DataSource;
+
+public sealed class UniProtService : ISequenceService
+{
+    private const string RestBase = "https://rest.uniprot.org";
+
+    private readonly HttpClient _http;
+
+    public string DatabaseName => "uniprot";
+
+    public UniProtService(HttpClient http)
+    {
+        _http = http;
+    }
+
+    public async Task<SeqSearchResult> SearchAsync(SeqSearchRequest request)
+    {
+        var query = request.Query;
+        if (!string.IsNullOrEmpty(request.Organism))
+            query += $" AND (organism_name:\"{request.Organism}\")";
+
+        var queryParams = new Dictionary<string, string>
+        {
+            ["query"] = query,
+            ["format"] = "json",
+            ["size"] = request.MaxResults.ToString(),
+            ["fields"] = "accession,protein_name,gene_names,organism_name,length,sequence",
+        };
+
+        var url = BuildUrl($"{RestBase}/uniprotkb/search", queryParams);
+        var json = await _http.GetStringAsync(url);
+
+        var records = new List<SeqRecord>();
+        using var doc = JsonDocument.Parse(json);
+
+        var root = doc.RootElement;
+        if (root.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in root.EnumerateArray())
+                records.Add(ParseRecord(item));
+        }
+
+        return new SeqSearchResult
+        {
+            TotalCount = records.Count,
+            Records = records,
+            Query = request.Query,
+            Database = DatabaseName,
+        };
+    }
+
+    public async Task<SeqRecord?> FetchSequenceAsync(string id)
+    {
+        var url = $"{RestBase}/uniprotkb/{Uri.EscapeDataString(id)}?format=json&fields=accession,protein_name,gene_names,organism_name,length,sequence";
+        var json = await _http.GetStringAsync(url);
+
+        using var doc = JsonDocument.Parse(json);
+        return ParseRecord(doc.RootElement);
+    }
+
+    private SeqRecord ParseRecord(JsonElement item)
+    {
+        var accession = item.GetPropertyOrNull("primaryAccession")?.GetString() ?? "";
+        var name = item.GetPropertyOrNull("proteinDescription")?
+            .GetPropertyOrNull("recommendedName")?
+            .GetPropertyOrNull("fullName")?
+            .GetPropertyOrNull("value")?.GetString();
+
+        var organism = item.GetPropertyOrNull("organism")?
+            .GetPropertyOrNull("scientificName")?.GetString();
+
+        var seqNode = item.GetPropertyOrNull("sequence");
+        var length = seqNode?.GetPropertyOrNull("length")?.GetInt32() ?? 0;
+        var sequence = seqNode?.GetPropertyOrNull("value")?.GetString();
+
+        return new SeqRecord
+        {
+            Accession = accession,
+            Name = name,
+            Description = name,
+            Organism = organism,
+            Length = length,
+            SequenceType = "protein",
+            Url = $"https://www.uniprot.org/uniprotkb/{accession}",
+            Database = DatabaseName,
+            Sequence = sequence,
+        };
+    }
+
+    private static string BuildUrl(string baseUrl, Dictionary<string, string> queryParams)
+    {
+        var query = string.Join("&", queryParams.Select(kv =>
+            $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value)}"));
+        return $"{baseUrl}?{query}";
+    }
+}

@@ -12,6 +12,9 @@ obj/
 ## Publish 产物
 Publish/
 
+## 样本数据
+Samples/
+
 ## OS
 .DS_Store
 Thumbs.db
