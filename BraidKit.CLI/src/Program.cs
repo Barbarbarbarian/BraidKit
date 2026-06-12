@@ -134,17 +134,20 @@ var regionEndOpt = new Option<int>("--end") { DefaultValueFactory = _ => 0, Desc
 var kmerCmd = new Command("kmer", "k-mer frequency, entropy, and Zipf analysis");
 var kmerFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
 var kmerMaxNOpt = new Option<int>("--max-n", "-n") { DefaultValueFactory = _ => 6, Description = "Maximum n-gram size" };
+var kmerTransOpt = new Option<bool>("--translate", "-t") { DefaultValueFactory = _ => false, Description = "Translate DNA/RNA to protein first (frame 0)" };
 kmerCmd.Arguments.Add(kmerFileArg);
 kmerCmd.Options.Add(kmerMaxNOpt);
+kmerCmd.Options.Add(kmerTransOpt);
 kmerCmd.Options.Add(regionStartOpt);
 kmerCmd.Options.Add(regionEndOpt);
 kmerCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(kmerFileArg)!;
     var maxN = parseResult.GetValue(kmerMaxNOpt);
+    var trans = parseResult.GetValue(kmerTransOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(KmerAnalyzer.Analyze(file, maxN, start, end));
+    Console.WriteLine(KmerAnalyzer.Analyze(file, maxN, start, end, trans));
 });
 rootCmd.Subcommands.Add(kmerCmd);
 
