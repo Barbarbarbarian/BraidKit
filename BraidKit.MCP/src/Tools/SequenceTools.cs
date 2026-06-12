@@ -184,6 +184,80 @@ internal class SequenceTools
         catch (Exception ex) { return $"分析失败: {ex.Message}"; }
     }
 
+    [McpServerTool]
+    [Description("BPE 分词分析。通过迭代合并高频碱基/氨基酸对发现序列保守基序。")]
+    public string Bpe(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("目标词汇量（默认 64）")] int vocabSize = 64,
+        [Description("显示前 N 个结果（默认 20）")] int topN = 20)
+    {
+        try { return BpeAnalyzer.Analyze(filePath, vocabSize, topN); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
+    [Description("LZ 字典分析。使用 LZ78/LZ77 分解发现序列重复元素词汇。")]
+    public string Lz(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("模式: lz78（短语字典）, lz77（回溯匹配）")] string mode = "lz78",
+        [Description("显示前 N 个结果（默认 20）")] int topN = 20)
+    {
+        try { return LzAnalyzer.Analyze(filePath, mode, topN); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
+    [Description("小波变换多分辨率分析。检测不同尺度下的序列结构（等GC区、外显子边界等）。")]
+    public string Wavelet(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("分解层数（默认 4）")] int levels = 4,
+        [Description("小波类型: haar, db4")] string wavelet = "haar",
+        [Description("编码: raw, gc, hydrophobicity")] string encoding = "gc")
+    {
+        try { return WaveletAnalyzer.Analyze(filePath, levels, wavelet, encoding); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
+    [Description("倒谱分析。检测频谱中隐藏的周期性结构。")]
+    public string Cepstrum(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("编码: raw, gc")] string encoding = "gc",
+        [Description("峰值检测阈值（默认 2.0）")] double threshold = 2.0)
+    {
+        try { return CepstrumAnalyzer.Analyze(filePath, encoding, threshold); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
+    [Description("符合指数分析。衡量序列组成偏倚，检测编码区 3-周期性。")]
+    public string Ioc(
+        [Description("FASTA/FASTQ 文件路径")] string filePath)
+    {
+        try { return IocAnalyzer.Analyze(filePath); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
+    [Description("排列熵分析。度量基因组局部复杂度，对绝对值偏移不敏感。")]
+    public string PermEntropy(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("最大阶数（默认 7）")] int maxOrder = 7)
+    {
+        try { return PermEntropyAnalyzer.Analyze(filePath, maxOrder); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
+    [Description("频谱熵与 1/f 噪声分析。区分周期性、随机性和结构化序列区域。")]
+    public string SpectralEntropy(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("编码: raw, gc, hydrophobicity")] string encoding = "gc")
+    {
+        try { return SpectralEntropyAnalyzer.Analyze(filePath, encoding); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
     // ── Helpers ──
 
     private static void WriteFastaLines(StreamWriter writer, string seq, int lineLen = 70)

@@ -264,6 +264,116 @@ phyloCmd.SetAction(parseResult =>
 });
 rootCmd.Subcommands.Add(phyloCmd);
 
+// --- bpe ---
+var bpeCmd = new Command("bpe", "BPE tokenization for motif discovery");
+var bpeFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var bpeVocabOpt = new Option<int>("--vocab-size", "-v") { DefaultValueFactory = _ => 64, Description = "Target vocabulary size" };
+var bpeTopOpt = new Option<int>("--top", "-n") { DefaultValueFactory = _ => 20, Description = "Number of top tokens" };
+bpeCmd.Arguments.Add(bpeFileArg);
+bpeCmd.Options.Add(bpeVocabOpt);
+bpeCmd.Options.Add(bpeTopOpt);
+bpeCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(bpeFileArg)!;
+    var vocab = parseResult.GetValue(bpeVocabOpt);
+    var topN = parseResult.GetValue(bpeTopOpt);
+    Console.WriteLine(BpeAnalyzer.Analyze(file, vocab, topN));
+});
+rootCmd.Subcommands.Add(bpeCmd);
+
+// --- lz ---
+var lzCmd = new Command("lz", "LZ dictionary analysis for repeat vocabulary");
+var lzFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var lzModeOpt = new Option<string>("--mode", "-m") { DefaultValueFactory = _ => "lz78", Description = "Mode: lz78, lz77" };
+var lzTopOpt = new Option<int>("--top", "-n") { DefaultValueFactory = _ => 20, Description = "Number of top results" };
+lzCmd.Arguments.Add(lzFileArg);
+lzCmd.Options.Add(lzModeOpt);
+lzCmd.Options.Add(lzTopOpt);
+lzCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(lzFileArg)!;
+    var mode = parseResult.GetValue(lzModeOpt)!;
+    var topN = parseResult.GetValue(lzTopOpt);
+    Console.WriteLine(LzAnalyzer.Analyze(file, mode, topN));
+});
+rootCmd.Subcommands.Add(lzCmd);
+
+// --- wavelet ---
+var waveletCmd = new Command("wavelet", "Wavelet multi-resolution analysis");
+var waveletFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var waveletLevelsOpt = new Option<int>("--levels", "-l") { DefaultValueFactory = _ => 4, Description = "Decomposition levels" };
+var waveletKindOpt = new Option<string>("--wavelet", "-w") { DefaultValueFactory = _ => "haar", Description = "Wavelet: haar, db4" };
+var waveletEncOpt = new Option<string>("--encoding", "-e") { DefaultValueFactory = _ => "gc", Description = "Encoding: raw, gc, hydrophobicity" };
+waveletCmd.Arguments.Add(waveletFileArg);
+waveletCmd.Options.Add(waveletLevelsOpt);
+waveletCmd.Options.Add(waveletKindOpt);
+waveletCmd.Options.Add(waveletEncOpt);
+waveletCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(waveletFileArg)!;
+    var levels = parseResult.GetValue(waveletLevelsOpt);
+    var kind = parseResult.GetValue(waveletKindOpt)!;
+    var enc = parseResult.GetValue(waveletEncOpt)!;
+    Console.WriteLine(WaveletAnalyzer.Analyze(file, levels, kind, enc));
+});
+rootCmd.Subcommands.Add(waveletCmd);
+
+// --- cepstrum ---
+var cepstrumCmd = new Command("cepstrum", "Cepstral analysis for hidden periodicity");
+var cepstrumFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var cepstrumEncOpt = new Option<string>("--encoding", "-e") { DefaultValueFactory = _ => "gc", Description = "Encoding: raw, gc" };
+var cepstrumThreshOpt = new Option<double>("--threshold", "-t") { DefaultValueFactory = _ => 2.0, Description = "Peak detection threshold" };
+cepstrumCmd.Arguments.Add(cepstrumFileArg);
+cepstrumCmd.Options.Add(cepstrumEncOpt);
+cepstrumCmd.Options.Add(cepstrumThreshOpt);
+cepstrumCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(cepstrumFileArg)!;
+    var enc = parseResult.GetValue(cepstrumEncOpt)!;
+    var thresh = parseResult.GetValue(cepstrumThreshOpt);
+    Console.WriteLine(CepstrumAnalyzer.Analyze(file, enc, thresh));
+});
+rootCmd.Subcommands.Add(cepstrumCmd);
+
+// --- ioc ---
+var iocCmd = new Command("ioc", "Index of coincidence (sequence composition bias)");
+var iocFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+iocCmd.Arguments.Add(iocFileArg);
+iocCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(iocFileArg)!;
+    Console.WriteLine(IocAnalyzer.Analyze(file));
+});
+rootCmd.Subcommands.Add(iocCmd);
+
+// --- perm-entropy ---
+var permCmd = new Command("perm-entropy", "Permutation entropy (genome complexity)");
+var permFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var permOrderOpt = new Option<int>("--max-order", "-o") { DefaultValueFactory = _ => 7, Description = "Maximum order" };
+permCmd.Arguments.Add(permFileArg);
+permCmd.Options.Add(permOrderOpt);
+permCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(permFileArg)!;
+    var order = parseResult.GetValue(permOrderOpt);
+    Console.WriteLine(PermEntropyAnalyzer.Analyze(file, order));
+});
+rootCmd.Subcommands.Add(permCmd);
+
+// --- spectral-entropy ---
+var specCmd = new Command("spectral-entropy", "Spectral entropy and 1/f noise analysis");
+var specFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var specEncOpt = new Option<string>("--encoding", "-e") { DefaultValueFactory = _ => "gc", Description = "Encoding: raw, gc, hydrophobicity" };
+specCmd.Arguments.Add(specFileArg);
+specCmd.Options.Add(specEncOpt);
+specCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(specFileArg)!;
+    var enc = parseResult.GetValue(specEncOpt)!;
+    Console.WriteLine(SpectralEntropyAnalyzer.Analyze(file, enc));
+});
+rootCmd.Subcommands.Add(specCmd);
+
 // --- helpers ---
 static ISequenceService? CreateService(string db)
 {
