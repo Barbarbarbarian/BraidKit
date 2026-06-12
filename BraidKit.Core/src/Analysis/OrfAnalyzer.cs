@@ -10,6 +10,28 @@ public static class OrfAnalyzer
     private const byte START_CODON = (byte)AminoAcid.Met;
     private const byte STOP_CODON = (byte)AminoAcid.Stop;
 
+    public static string AnalyzeFromRecord(SequenceRecord record, int minLength = 100)
+    {
+        var allOrfs = new List<OrfInfo>();
+        for (int f = 0; f < 3; f++) FindOrfs(record.Sequence, f, '+', minLength, allOrfs);
+        var rc = NucleotideHelper.GetReverseComplement(record.Sequence);
+        for (int f = 0; f < 3; f++) FindOrfs(rc, f, '-', minLength, allOrfs);
+        allOrfs.Sort((a, b) => b.Length.CompareTo(a.Length));
+
+        if (allOrfs.Count == 0) return "  No ORFs found.\n";
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"  Total: {allOrfs.Count} ORFs (≥{minLength}bp)");
+        foreach (var orf in allOrfs.Take(5))
+        {
+            var first5 = orf.Protein.Length >= 5
+                ? AminoAcidHelper.ToString(orf.Protein.AsSpan(0, 5))
+                : AminoAcidHelper.ToString(orf.Protein);
+            sb.AppendLine($"  {orf.Frame} {orf.Start}-{orf.End} ({orf.Length}bp, {orf.Length / 3}aa) {first5}...");
+        }
+        return sb.ToString();
+    }
+
     public static string Analyze(string filePath, int minLength = 100, int start = 0, int end = 0)
     {
         var err = ErrorResult.ValidateFile(filePath);

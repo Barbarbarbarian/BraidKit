@@ -296,6 +296,36 @@ internal class SequenceTools
         [Description("区域结束（1-based，0=全序列）")] int end = 0)
         => McpOutput.Truncate(FingerprintAnalyzer.Analyze(filePath, start, end));
 
+    [McpServerTool]
+    [Description("词干-后缀分解。通过 BPE 分词后发现保守基序（stem）和可变区域（suffix），用于蛋白质结构域发现。")]
+    public string MorphStem(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("BPE 词汇量（默认 64）")] int vocabSize = 64,
+        [Description("最小 stem 出现次数（默认 3）")] int minOccurrence = 3,
+        [Description("最小 stem 长度（默认 2）")] int minStemLength = 2,
+        [Description("显示前 N 个结果（默认 20）")] int topN = 20,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(MorphStemAnalyzer.Analyze(filePath, vocabSize, minOccurrence, minStemLength, topN, start, end));
+
+    [McpServerTool]
+    [Description("序列差异检测。比较两条序列，显示差异区域及上下文。可用于变异位点检测、同源序列比较。")]
+    public string SeqDiff(
+        [Description("第一条序列 FASTA/FASTQ 文件路径")] string fileA,
+        [Description("第二条序列文件（省略则自比较）")] string? fileB = null,
+        [Description("差异区域上下文碱基数（默认 10）")] int context = 10,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(SequenceDiffAnalyzer.Analyze(fileA, fileB, context, start, end));
+
+    [McpServerTool]
+    [Description("一键生成序列综合分析报告。包含组成统计、GC 剖面、指纹、熵、密码子使用、ORF 等概览。")]
+    public string Report(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(ReportAnalyzer.Analyze(filePath, start, end));
+
     // ── Helpers ──
 
     private static void WriteFastaLines(StreamWriter writer, string seq, int lineLen = 70)

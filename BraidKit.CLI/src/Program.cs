@@ -555,6 +555,69 @@ fpCmd.SetAction(parseResult =>
 });
 rootCmd.Subcommands.Add(fpCmd);
 
+// --- morph-stem ---
+var msCmd = new Command("morph-stem", "Stem-suffix decomposition for motif discovery (via BPE tokenization)");
+var msFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var msVocabOpt = new Option<int>("--vocab-size", "-v") { DefaultValueFactory = _ => 64, Description = "BPE vocabulary size" };
+var msMinOccOpt = new Option<int>("--min-occurrence", "-m") { DefaultValueFactory = _ => 3, Description = "Minimum stem occurrence" };
+var msMinStemOpt = new Option<int>("--min-stem", "-l") { DefaultValueFactory = _ => 2, Description = "Minimum stem length" };
+var msTopOpt = new Option<int>("--top", "-n") { DefaultValueFactory = _ => 20, Description = "Number of top results" };
+msCmd.Arguments.Add(msFileArg);
+msCmd.Options.Add(msVocabOpt);
+msCmd.Options.Add(msMinOccOpt);
+msCmd.Options.Add(msMinStemOpt);
+msCmd.Options.Add(msTopOpt);
+msCmd.Options.Add(regionStartOpt);
+msCmd.Options.Add(regionEndOpt);
+msCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(msFileArg)!;
+    var vocab = parseResult.GetValue(msVocabOpt);
+    var minOcc = parseResult.GetValue(msMinOccOpt);
+    var minStem = parseResult.GetValue(msMinStemOpt);
+    var topN = parseResult.GetValue(msTopOpt);
+    var start = parseResult.GetValue(regionStartOpt);
+    var end = parseResult.GetValue(regionEndOpt);
+    Console.WriteLine(MorphStemAnalyzer.Analyze(file, vocab, minOcc, minStem, topN, start, end));
+});
+rootCmd.Subcommands.Add(msCmd);
+
+// --- seq-diff ---
+var sdCmd = new Command("seq-diff", "Compare two sequences and show differences");
+var sdFileAArg = new Argument<string>("file-a") { Description = "First FASTA/FASTQ file" };
+var sdFileBOpt = new Option<string?>("--file-b", "-b") { Description = "Second file (omit for self-comparison)" };
+var sdCtxOpt = new Option<int>("--context", "-c") { DefaultValueFactory = _ => 10, Description = "Context bases around differences" };
+sdCmd.Arguments.Add(sdFileAArg);
+sdCmd.Options.Add(sdFileBOpt);
+sdCmd.Options.Add(sdCtxOpt);
+sdCmd.Options.Add(regionStartOpt);
+sdCmd.Options.Add(regionEndOpt);
+sdCmd.SetAction(parseResult =>
+{
+    var fileA = parseResult.GetValue(sdFileAArg)!;
+    var fileB = parseResult.GetValue(sdFileBOpt);
+    var ctx = parseResult.GetValue(sdCtxOpt);
+    var start = parseResult.GetValue(regionStartOpt);
+    var end = parseResult.GetValue(regionEndOpt);
+    Console.WriteLine(SequenceDiffAnalyzer.Analyze(fileA, fileB, ctx, start, end));
+});
+rootCmd.Subcommands.Add(sdCmd);
+
+// --- report ---
+var rptCmd = new Command("report", "One-command comprehensive sequence analysis report");
+var rptFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+rptCmd.Arguments.Add(rptFileArg);
+rptCmd.Options.Add(regionStartOpt);
+rptCmd.Options.Add(regionEndOpt);
+rptCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(rptFileArg)!;
+    var start = parseResult.GetValue(regionStartOpt);
+    var end = parseResult.GetValue(regionEndOpt);
+    Console.WriteLine(ReportAnalyzer.Analyze(file, start, end));
+});
+rootCmd.Subcommands.Add(rptCmd);
+
 // --- helpers ---
 static ISequenceService? CreateService(string db)
 {
