@@ -205,23 +205,6 @@ repeatsCmd.SetAction(parseResult =>
 });
 rootCmd.Subcommands.Add(repeatsCmd);
 
-// --- compare ---
-var compareCmd = new Command("compare", "Compare two sequences (edit distance, SNP/indel detection)");
-var compareFileAArg = new Argument<string>("file-a") { Description = "First FASTA/FASTQ file" };
-var compareFileBArg = new Argument<string>("file-b") { Description = "Second FASTA/FASTQ file" };
-var compareCtxOpt = new Option<int>("--context", "-c") { DefaultValueFactory = _ => 5, Description = "Context size around differences" };
-compareCmd.Arguments.Add(compareFileAArg);
-compareCmd.Arguments.Add(compareFileBArg);
-compareCmd.Options.Add(compareCtxOpt);
-compareCmd.SetAction(parseResult =>
-{
-    var fileA = parseResult.GetValue(compareFileAArg)!;
-    var fileB = parseResult.GetValue(compareFileBArg)!;
-    var ctx = parseResult.GetValue(compareCtxOpt);
-    Console.WriteLine(CompareAnalyzer.Analyze(fileA, fileB, ctx));
-});
-rootCmd.Subcommands.Add(compareCmd);
-
 // --- pmi ---
 var pmiCmd = new Command("pmi", "Pointwise mutual information (base/residue association)");
 var pmiFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
@@ -317,34 +300,6 @@ waveletCmd.SetAction(parseResult =>
     Console.WriteLine(WaveletAnalyzer.Analyze(file, levels, kind, enc));
 });
 rootCmd.Subcommands.Add(waveletCmd);
-
-// --- cepstrum ---
-var cepstrumCmd = new Command("cepstrum", "Cepstral analysis for hidden periodicity");
-var cepstrumFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
-var cepstrumEncOpt = new Option<string>("--encoding", "-e") { DefaultValueFactory = _ => "gc", Description = "Encoding: raw, gc" };
-var cepstrumThreshOpt = new Option<double>("--threshold", "-t") { DefaultValueFactory = _ => 2.0, Description = "Peak detection threshold" };
-cepstrumCmd.Arguments.Add(cepstrumFileArg);
-cepstrumCmd.Options.Add(cepstrumEncOpt);
-cepstrumCmd.Options.Add(cepstrumThreshOpt);
-cepstrumCmd.SetAction(parseResult =>
-{
-    var file = parseResult.GetValue(cepstrumFileArg)!;
-    var enc = parseResult.GetValue(cepstrumEncOpt)!;
-    var thresh = parseResult.GetValue(cepstrumThreshOpt);
-    Console.WriteLine(CepstrumAnalyzer.Analyze(file, enc, thresh));
-});
-rootCmd.Subcommands.Add(cepstrumCmd);
-
-// --- ioc ---
-var iocCmd = new Command("ioc", "Index of coincidence (sequence composition bias)");
-var iocFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
-iocCmd.Arguments.Add(iocFileArg);
-iocCmd.SetAction(parseResult =>
-{
-    var file = parseResult.GetValue(iocFileArg)!;
-    Console.WriteLine(IocAnalyzer.Analyze(file));
-});
-rootCmd.Subcommands.Add(iocCmd);
 
 // --- perm-entropy ---
 var permCmd = new Command("perm-entropy", "Permutation entropy (genome complexity)");

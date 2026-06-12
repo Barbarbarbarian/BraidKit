@@ -224,7 +224,6 @@ interface ISequenceService {
 | `spectral-entropy` | SpectralEntropy | 频域特征分类 |
 | `run-length` | RunLength | 同聚物检测（poly-A 尾巴、单碱基串联） |
 | `repeats` | SuffixArray + LcpArray + EditDistance | 重复序列检测（串联重复、微卫星、SINE/LINE） |
-| `compare` | EditDistance + SequenceDiff | 序列比对、SNP/indel 检测 |
 | `pmi` | PmiCalculator | 碱基/残基位置关联检测（已有 DNA 预设） |
 
 ### 第二期：高级分析
@@ -237,8 +236,6 @@ interface ISequenceService {
 | `lz` | LzTokenizer + DictionaryAnalysis | 重复元素词汇分析 |
 | `position-grammar` | PositionGrammar | 位置特异性基序检测（如 TATA box、poly-A 信号） |
 | `wavelet` | WaveletTransform | 多分辨率分析（等GC区结构、外显子-内含子边界） |
-| `cepstrum` | Cepstrum | 隐藏周期性检测 |
-| `ioc` | IndexOfCoincidence | 序列组成偏倚、编码区 3-周期性检测 |
 | `perm-entropy` | PermutationEntropy | 基因组复杂度度量 |
 
 ### 第三期：生物特异性扩展
@@ -268,7 +265,7 @@ interface ISequenceService {
 |------|------|------|
 | M1 | 数据输入层 + 在线数据获取（NCBI + Ensembl + UniProt） | 序列输入与下载可用 |
 | M2 | k-mer + entropy + autocorr + run-length | 基础统计能力可用 |
-| M3 | repeats + compare + pmi | 比对与重复检测 |
+| M3 | repeats + pmi | 重复检测与位置关联 |
 | M4 | ncd + phylogeny | 系统发育分析 |
 | M5 | bpe + lz + wavelet 等高级工具 | 完整分析套件 |
 | M6 | orf + translate + search 等生物扩展 | 生物特异性功能 |

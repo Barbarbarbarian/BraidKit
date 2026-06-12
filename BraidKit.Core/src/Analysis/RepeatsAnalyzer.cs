@@ -50,9 +50,11 @@ public static class RepeatsAnalyzer
             }
 
             var totalRepeatedBp = repeats.Sum(r => (long)r.Length * r.Occurrences);
+            var coveredBases = ComputeCoveredBases(repeats, data.Length);
             sb.AppendLine();
             sb.AppendLine($"Total distinct repeats: {repeats.Count}");
             sb.AppendLine($"Total bases in repeats: {totalRepeatedBp:N0} ({(double)totalRepeatedBp / data.Length * 100:F1}% of sequence)");
+            sb.AppendLine($"Unique bases covered:   {coveredBases:N0} ({(double)coveredBases / data.Length * 100:F1}% of sequence)");
 
             sb.AppendLine();
         }
@@ -129,6 +131,23 @@ public static class RepeatsAnalyzer
                 result.Add(positions[i]);
         }
         return result;
+    }
+
+    private static int ComputeCoveredBases(List<RepeatInfo> repeats, int seqLen)
+    {
+        if (seqLen == 0) return 0;
+        var covered = new bool[seqLen];
+        foreach (var r in repeats)
+        {
+            var nonOverlap = GroupNonOverlapping(r.AllPositions, r.Length);
+            foreach (var pos in nonOverlap)
+                for (int i = pos; i < pos + r.Length && i < seqLen; i++)
+                    covered[i] = true;
+        }
+        int count = 0;
+        foreach (var b in covered)
+            if (b) count++;
+        return count;
     }
 
     private static int HashRepeat(ReadOnlySpan<byte> data, int pos, int len)

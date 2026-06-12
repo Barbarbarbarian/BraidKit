@@ -40,32 +40,6 @@ public class M3AnalysisTests : IDisposable
         Assert.Contains("No significant repeats", result);
     }
 
-    // ── CompareAnalyzer ──
-
-    [Fact]
-    public void Compare_IdenticalSequences_ReturnsIdentical()
-    {
-        File.WriteAllText(Path.Combine(_tmpDir, "same.fasta"), ">same\nATGCGATCGATC\n");
-        File.WriteAllText(Path.Combine(_tmpDir, "same2.fasta"), ">same2\nATGCGATCGATC\n");
-
-        var result = CompareAnalyzer.Analyze(
-            Path.Combine(_tmpDir, "same.fasta"),
-            Path.Combine(_tmpDir, "same2.fasta"));
-        Assert.Contains("identical", result);
-        Assert.Contains("distance: 0", result);
-    }
-
-    [Fact]
-    public void Compare_DifferentSequences_ReturnsDistance()
-    {
-        var result = CompareAnalyzer.Analyze(
-            Path.Combine(_tmpDir, "seq_a.fasta"),
-            Path.Combine(_tmpDir, "seq_b.fasta"));
-        Assert.Contains("Edit Distance", result);
-        Assert.Contains("Similarity", result);
-        Assert.DoesNotContain("identical", result);
-    }
-
     // ── PmiAnalyzer ──
 
     [Fact]

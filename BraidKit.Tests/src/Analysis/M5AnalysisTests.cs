@@ -62,26 +62,6 @@ public class M5AnalysisTests : IDisposable
         Assert.Contains("Detail", result);
     }
 
-    // ── CepstrumAnalyzer ──
-
-    [Fact]
-    public void Cepstrum_Dna_ReturnsAnalysis()
-    {
-        var result = CepstrumAnalyzer.Analyze(Path.Combine(_tmpDir, "dna.fasta"), encoding: "gc", threshold: 2.0);
-        Assert.Contains("Cepstrum", result);
-    }
-
-    // ── IocAnalyzer ──
-
-    [Fact]
-    public void Ioc_Dna_ReturnsIndex()
-    {
-        var result = IocAnalyzer.Analyze(Path.Combine(_tmpDir, "dna.fasta"));
-        Assert.Contains("Index of Coincidence", result);
-        Assert.Contains("IC:", result);
-        Assert.Contains("Random IC", result);
-    }
-
     // ── PermEntropyAnalyzer ──
 
     [Fact]

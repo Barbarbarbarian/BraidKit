@@ -66,6 +66,11 @@ public static class PhylogenyAnalyzer
         foreach (var (i, j, d) in pairs)
             sb.AppendLine($"  {Truncate(labels[i], 12)} ↔ {Truncate(labels[j], 12),12}  {d,8:F4}");
 
+        sb.AppendLine();
+        sb.AppendLine("Note: NCD-based distances are approximate and may have limited resolution");
+        sb.AppendLine("for closely related sequences. For precise phylogenetics, use alignment-based");
+        sb.AppendLine("methods (e.g., maximum likelihood, Bayesian inference).");
+
         return sb.ToString();
     }
 

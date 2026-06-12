@@ -37,14 +37,19 @@ public static class AutocorrAnalyzer
 
             var result = Autocorrelation.Analyze<double>(signal, maxLag);
 
+            var normFactor = result.Values[0];
+            var normalized = new double[result.Values.Length];
+            for (int i = 0; i < result.Values.Length; i++)
+                normalized[i] = normFactor != 0 ? result.Values[i] / normFactor : 0;
+
             sb.AppendLine("  Lag   Value      Z-Score");
             sb.AppendLine("  ----  --------   --------");
 
-            for (int i = 0; i < result.Values.Length; i++)
+            for (int i = 0; i < normalized.Length; i++)
             {
                 var peak = result.Peaks.FirstOrDefault(p => p.Lag == i);
                 var marker = peak is not null ? " ★" : "";
-                sb.AppendLine($"  {i,4}  {result.Values[i],8:F4}  {peak?.ZScore ?? 0,8:F2}{marker}");
+                sb.AppendLine($"  {i,4}  {normalized[i],8:F4}  {peak?.ZScore ?? 0,8:F2}{marker}");
             }
 
             if (result.Peaks.Count > 0)
@@ -53,7 +58,8 @@ public static class AutocorrAnalyzer
                 sb.AppendLine("Peaks:");
                 foreach (var p in result.Peaks)
                 {
-                    sb.AppendLine($"  Lag {p.Lag}: value={p.Value:F4}, z-score={p.ZScore:F2}");
+                    var normValue = normFactor != 0 ? p.Value / normFactor : 0;
+                sb.AppendLine($"  Lag {p.Lag}: value={normValue:F4}, z-score={p.ZScore:F2}");
                     if (record.Type is SequenceType.DNA or SequenceType.RNA)
                     {
                         if (p.Lag == 3) sb.AppendLine("    → Codon periodicity (3 bp reading frame)");

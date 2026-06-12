@@ -144,17 +144,6 @@ internal class SequenceTools
     }
 
     [McpServerTool]
-    [Description("序列比对与差异检测。比较两条序列的编辑距离，定位 SNP 和 indel。")]
-    public string Compare(
-        [Description("第一条序列的 FASTA/FASTQ 文件路径")] string fileA,
-        [Description("第二条序列的 FASTA/FASTQ 文件路径")] string fileB,
-        [Description("差异位点上下文显示长度（默认 5）")] int contextSize = 5)
-    {
-        try { return CompareAnalyzer.Analyze(fileA, fileB, contextSize); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
-
-    [McpServerTool]
     [Description("逐点互信息分析。检测碱基/氨基酸之间的位置关联。支持多尺度分析。")]
     public string Pmi(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
@@ -215,26 +204,6 @@ internal class SequenceTools
         [Description("编码: raw, gc, hydrophobicity")] string encoding = "gc")
     {
         try { return WaveletAnalyzer.Analyze(filePath, levels, wavelet, encoding); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
-
-    [McpServerTool]
-    [Description("倒谱分析。检测频谱中隐藏的周期性结构。")]
-    public string Cepstrum(
-        [Description("FASTA/FASTQ 文件路径")] string filePath,
-        [Description("编码: raw, gc")] string encoding = "gc",
-        [Description("峰值检测阈值（默认 2.0）")] double threshold = 2.0)
-    {
-        try { return CepstrumAnalyzer.Analyze(filePath, encoding, threshold); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
-
-    [McpServerTool]
-    [Description("符合指数分析。衡量序列组成偏倚，检测编码区 3-周期性。")]
-    public string Ioc(
-        [Description("FASTA/FASTQ 文件路径")] string filePath)
-    {
-        try { return IocAnalyzer.Analyze(filePath); }
         catch (Exception ex) { return $"分析失败: {ex.Message}"; }
     }
 
