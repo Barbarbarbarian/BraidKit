@@ -233,12 +233,14 @@ rootCmd.Subcommands.Add(repeatsCmd);
 var pmiCmd = new Command("pmi", "Pointwise mutual information (base/residue association)");
 var pmiFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
 var pmiWinOpt = new Option<int>("--window", "-w") { DefaultValueFactory = _ => 10, Description = "Window size" };
-var pmiModeOpt = new Option<string>("--mode", "-m") { DefaultValueFactory = _ => "single", Description = "Mode: single, multi" };
+var pmiModeOpt = new Option<string>("--mode", "-m") { DefaultValueFactory = _ => "single", Description = "Mode: single, multi, bpe" };
 var pmiTopOpt = new Option<int>("--top", "-n") { DefaultValueFactory = _ => 20, Description = "Number of top pairs" };
+var pmiBpeVocabOpt = new Option<int>("--bpe-vocab", "-v") { DefaultValueFactory = _ => 64, Description = "BPE vocab size (for --mode bpe)" };
 pmiCmd.Arguments.Add(pmiFileArg);
 pmiCmd.Options.Add(pmiWinOpt);
 pmiCmd.Options.Add(pmiModeOpt);
 pmiCmd.Options.Add(pmiTopOpt);
+pmiCmd.Options.Add(pmiBpeVocabOpt);
 pmiCmd.Options.Add(regionStartOpt);
 pmiCmd.Options.Add(regionEndOpt);
 pmiCmd.SetAction(parseResult =>
@@ -247,9 +249,10 @@ pmiCmd.SetAction(parseResult =>
     var win = parseResult.GetValue(pmiWinOpt);
     var mode = parseResult.GetValue(pmiModeOpt)!;
     var topN = parseResult.GetValue(pmiTopOpt);
+    var bpeVocab = parseResult.GetValue(pmiBpeVocabOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(PmiAnalyzer.Analyze(file, win, mode, topN, start, end));
+    Console.WriteLine(PmiAnalyzer.Analyze(file, win, mode, topN, start, end, bpeVocab));
 });
 rootCmd.Subcommands.Add(pmiCmd);
 

@@ -143,11 +143,12 @@ internal class SequenceTools
     public string Pmi(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("窗口大小（默认 10）")] int windowSize = 10,
-        [Description("模式: single（单尺度）, multi（多尺度 DNA 预设）")] string mode = "single",
+        [Description("模式: single（单尺度）, multi（多尺度 DNA 预设）, bpe（BPE 分词后 PMI）")] string mode = "single",
         [Description("显示前 N 对（默认 20）")] int topN = 20,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(PmiAnalyzer.Analyze(filePath, windowSize, mode, topN, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("BPE 词汇量（mode=bpe 时，默认 64）")] int bpeVocab = 64)
+        => McpOutput.Truncate(PmiAnalyzer.Analyze(filePath, windowSize, mode, topN, start, end, bpeVocab));
 
     [McpServerTool]
     [Description("计算多条序列间的归一化压缩距离（NCD）矩阵。")]
