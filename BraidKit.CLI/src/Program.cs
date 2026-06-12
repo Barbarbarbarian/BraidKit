@@ -247,6 +247,52 @@ phyloCmd.SetAction(parseResult =>
 });
 rootCmd.Subcommands.Add(phyloCmd);
 
+// --- position-grammar ---
+var pgCmd = new Command("position-grammar", "Discover position-specific k-mers across multiple sequences");
+var pgFileArg = new Argument<string>("file") { Description = "Multi-sequence FASTA file" };
+var pgKmerOpt = new Option<int>("--kmer", "-k") { DefaultValueFactory = _ => 6, Description = "K-mer size" };
+var pgBinsOpt = new Option<int>("--bins", "-b") { DefaultValueFactory = _ => 10, Description = "Position bins" };
+var pgTopOpt = new Option<int>("--top", "-n") { DefaultValueFactory = _ => 20, Description = "Number of top k-mers" };
+pgCmd.Arguments.Add(pgFileArg);
+pgCmd.Options.Add(pgKmerOpt);
+pgCmd.Options.Add(pgBinsOpt);
+pgCmd.Options.Add(pgTopOpt);
+pgCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(pgFileArg)!;
+    var kmer = parseResult.GetValue(pgKmerOpt);
+    var bins = parseResult.GetValue(pgBinsOpt);
+    var top = parseResult.GetValue(pgTopOpt);
+    Console.WriteLine(PositionGrammarAnalyzer.Analyze(file, kmer, bins, top));
+});
+rootCmd.Subcommands.Add(pgCmd);
+
+// --- dot-plot ---
+var dpCmd = new Command("dot-plot", "Dot plot comparison (2D similarity matrix)");
+var dpFileAArg = new Argument<string>("file-a") { Description = "First FASTA/FASTQ file" };
+var dpFileBOpt = new Option<string?>("--file-b", "-b") { Description = "Second file (omit for self-comparison)" };
+var dpWinOpt = new Option<int>("--window", "-w") { DefaultValueFactory = _ => 100, Description = "Window size" };
+var dpStepOpt = new Option<int>("--step", "-s") { DefaultValueFactory = _ => 50, Description = "Step size" };
+var dpFmtOpt = new Option<string>("--format", "-f") { DefaultValueFactory = _ => "ascii", Description = "Output: ascii, data" };
+var dpWidthOpt = new Option<int>("--width") { DefaultValueFactory = _ => 60, Description = "Display width (columns)" };
+dpCmd.Arguments.Add(dpFileAArg);
+dpCmd.Options.Add(dpFileBOpt);
+dpCmd.Options.Add(dpWinOpt);
+dpCmd.Options.Add(dpStepOpt);
+dpCmd.Options.Add(dpFmtOpt);
+dpCmd.Options.Add(dpWidthOpt);
+dpCmd.SetAction(parseResult =>
+{
+    var fileA = parseResult.GetValue(dpFileAArg)!;
+    var fileB = parseResult.GetValue(dpFileBOpt);
+    var win = parseResult.GetValue(dpWinOpt);
+    var step = parseResult.GetValue(dpStepOpt);
+    var fmt = parseResult.GetValue(dpFmtOpt)!;
+    var w = parseResult.GetValue(dpWidthOpt);
+    Console.WriteLine(DotPlotAnalyzer.Analyze(fileA, fileB, win, step, fmt, w));
+});
+rootCmd.Subcommands.Add(dpCmd);
+
 // --- bpe ---
 var bpeCmd = new Command("bpe", "BPE tokenization for motif discovery");
 var bpeFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };

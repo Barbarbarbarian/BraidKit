@@ -81,4 +81,53 @@ public class M5AnalysisTests : IDisposable
         Assert.Contains("Spectral Entropy", result);
         Assert.Contains("beta", result);
     }
+
+    // ── PositionGrammarAnalyzer ──
+
+    [Fact]
+    public void PositionGrammar_MultiSeq_ReturnsPositionSpecificKmers()
+    {
+        var multiFasta = Path.Combine(_tmpDir, "multi.fasta");
+        File.WriteAllText(multiFasta,
+            ">seq1\nATGCGATCGATCGATCGATCGATCGATCGATCGATCGATCGATCGATCG\n" +
+            ">seq2\nATGCGATCGATCGATCGATCGATCGATCGATCGATCGATCGATCGATCG\n" +
+            ">seq3\nATGCGATCGATCGATCGATCGATCGATCGATCGATCGATCGATCGATCG\n");
+
+        var result = PositionGrammarAnalyzer.Analyze(multiFasta, kmerSize: 4, bins: 5, topN: 5);
+        Assert.Contains("Position Grammar", result);
+        Assert.Contains("Sequences: 3", result);
+        Assert.Contains("position-specific", result);
+    }
+
+    [Fact]
+    public void PositionGrammar_SingleSeq_ReturnsError()
+    {
+        var result = PositionGrammarAnalyzer.Analyze(Path.Combine(_tmpDir, "dna.fasta"));
+        Assert.Contains("At least 2 sequences", result);
+    }
+
+    // ── DotPlotAnalyzer ──
+
+    [Fact]
+    public void DotPlot_SelfComparison_ReturnsPlot()
+    {
+        var result = DotPlotAnalyzer.Analyze(
+            Path.Combine(_tmpDir, "dna.fasta"), fileB: null,
+            windowSize: 10, stepSize: 5, format: "ascii");
+        Assert.Contains("Dot Plot", result);
+        Assert.Contains("test_dna", result);
+    }
+
+    [Fact]
+    public void DotPlot_TwoFiles_ReturnsPlot()
+    {
+        File.WriteAllText(Path.Combine(_tmpDir, "dna2.fasta"),
+            ">test2\nATGCGATCGATCGATCGATCGATCG\n");
+        var result = DotPlotAnalyzer.Analyze(
+            Path.Combine(_tmpDir, "dna.fasta"),
+            Path.Combine(_tmpDir, "dna2.fasta"),
+            windowSize: 5, stepSize: 2, format: "data");
+        Assert.Contains("Similarity", result);
+        Assert.Contains("PosA", result);
+    }
 }

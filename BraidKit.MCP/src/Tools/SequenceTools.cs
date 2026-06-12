@@ -174,6 +174,18 @@ internal class SequenceTools
     }
 
     [McpServerTool]
+    [Description("位置语法分析。在多条序列中发现位置特异性 k-mer，识别固定位置出现的保守基序。")]
+    public string PositionGrammar(
+        [Description("包含多条序列的 FASTA 文件路径")] string filePath,
+        [Description("K-mer 大小（默认 6）")] int kmerSize = 6,
+        [Description("位置分箱数（默认 10）")] int bins = 10,
+        [Description("显示前 N 个结果（默认 20）")] int topN = 20)
+    {
+        try { return PositionGrammarAnalyzer.Analyze(filePath, kmerSize, bins, topN); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
     [Description("BPE 分词分析。通过迭代合并高频碱基/氨基酸对发现序列保守基序。")]
     public string Bpe(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
@@ -181,6 +193,19 @@ internal class SequenceTools
         [Description("显示前 N 个结果（默认 20）")] int topN = 20)
     {
         try { return BpeAnalyzer.Analyze(filePath, vocabSize, topN); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
+    [Description("Dot Plot 比较。生成两条序列的二维相似度矩阵，可视化同源区域和重复结构。")]
+    public string DotPlot(
+        [Description("第一条序列的 FASTA/FASTQ 文件路径")] string fileA,
+        [Description("第二条序列文件（省略则自比较）")] string? fileB = null,
+        [Description("滑动窗口大小（默认 100）")] int windowSize = 100,
+        [Description("步长（默认 50）")] int stepSize = 50,
+        [Description("输出格式: ascii, data")] string format = "ascii")
+    {
+        try { return DotPlotAnalyzer.Analyze(fileA, fileB, windowSize, stepSize, format); }
         catch (Exception ex) { return $"分析失败: {ex.Message}"; }
     }
 
