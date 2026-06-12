@@ -242,6 +242,28 @@ pmiCmd.SetAction(parseResult =>
 });
 rootCmd.Subcommands.Add(pmiCmd);
 
+// --- ncd ---
+var ncdCmd = new Command("ncd", "Pairwise NCD distance matrix between sequences");
+var ncdFilesArg = new Argument<string[]>("files") { Description = "Two or more FASTA/FASTQ files", Arity = new ArgumentArity(2, 99) };
+ncdCmd.Arguments.Add(ncdFilesArg);
+ncdCmd.SetAction(parseResult =>
+{
+    var files = parseResult.GetValue(ncdFilesArg)!;
+    Console.WriteLine(NcdAnalyzer.Analyze(files));
+});
+rootCmd.Subcommands.Add(ncdCmd);
+
+// --- phylogeny ---
+var phyloCmd = new Command("phylogeny", "Build phylogenetic tree (UPGMA on NCD) from multiple sequences");
+var phyloFilesArg = new Argument<string[]>("files") { Description = "Three or more FASTA/FASTQ files", Arity = new ArgumentArity(3, 99) };
+phyloCmd.Arguments.Add(phyloFilesArg);
+phyloCmd.SetAction(parseResult =>
+{
+    var files = parseResult.GetValue(phyloFilesArg)!;
+    Console.WriteLine(PhylogenyAnalyzer.Analyze(files));
+});
+rootCmd.Subcommands.Add(phyloCmd);
+
 // --- helpers ---
 static ISequenceService? CreateService(string db)
 {

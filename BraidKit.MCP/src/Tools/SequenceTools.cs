@@ -166,6 +166,24 @@ internal class SequenceTools
         catch (Exception ex) { return $"分析失败: {ex.Message}"; }
     }
 
+    [McpServerTool]
+    [Description("计算多条序列间的归一化压缩距离（NCD）矩阵。")]
+    public string Ncd(
+        [Description("两个或多个 FASTA/FASTQ 文件路径")] string[] filePaths)
+    {
+        try { return NcdAnalyzer.Analyze(filePaths); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
+    [Description("基于 NCD 距离矩阵构建系统发育树（UPGMA 聚类），输出 Newick 格式。")]
+    public string Phylogeny(
+        [Description("三个或多个 FASTA/FASTQ 文件路径")] string[] filePaths)
+    {
+        try { return PhylogenyAnalyzer.Analyze(filePaths); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
     // ── Helpers ──
 
     private static void WriteFastaLines(StreamWriter writer, string seq, int lineLen = 70)
