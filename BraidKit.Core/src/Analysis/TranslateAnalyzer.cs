@@ -1,4 +1,5 @@
 using System.Text;
+using BraidKit.Core.Core;
 using BraidKit.Core.IO;
 using BraidKit.Core.Sequences;
 
@@ -6,47 +7,57 @@ namespace BraidKit.Core.Analysis;
 
 public static class TranslateAnalyzer
 {
-    public static string Analyze(string filePath, int frame = 0, bool allFrames = false)
+    public static string Analyze(string filePath, int frame = 0, bool allFrames = false, int start = 0, int end = 0)
     {
-        var records = SequenceReader.Read(filePath);
-        var sb = new StringBuilder();
+        var err = ErrorResult.ValidateFile(filePath);
+        if (err is not null) return err;
 
-        foreach (var record in records)
+        try
         {
-            if (record.Type is not (SequenceType.DNA or SequenceType.RNA))
-            {
-                sb.AppendLine($"# {record.Header}: skipped (not DNA/RNA)");
-                continue;
-            }
+            var records = SequenceReader.ReadRegion(filePath, start, end);
+            var sb = new StringBuilder();
 
-            sb.AppendLine($"# {record.Header ?? record.Type.ToString()}");
-            sb.AppendLine($"Length: {record.Length:N0}");
-            sb.AppendLine();
-
-            if (allFrames)
+            foreach (var record in records)
             {
-                for (int f = 0; f < 3; f++)
+                if (record.Type is not (SequenceType.DNA or SequenceType.RNA))
                 {
-                    TranslateFrame(sb, record, f, '+');
+                    sb.AppendLine($"# {record.Header}: skipped (not DNA/RNA)");
+                    continue;
                 }
 
-                var rc = NucleotideHelper.GetReverseComplement(record.Sequence);
-                var rcRecord = new SequenceRecord(
-                    record.Header, rc, type: record.Type);
-                for (int f = 0; f < 3; f++)
+                sb.AppendLine($"# {record.Header ?? record.Type.ToString()}");
+                sb.AppendLine($"Length: {record.Length:N0}");
+                sb.AppendLine();
+
+                if (allFrames)
                 {
-                    TranslateFrame(sb, rcRecord, f, '-');
+                    for (int f = 0; f < 3; f++)
+                    {
+                        TranslateFrame(sb, record, f, '+');
+                    }
+
+                    var rc = NucleotideHelper.GetReverseComplement(record.Sequence);
+                    var rcRecord = new SequenceRecord(
+                        record.Header, rc, type: record.Type);
+                    for (int f = 0; f < 3; f++)
+                    {
+                        TranslateFrame(sb, rcRecord, f, '-');
+                    }
                 }
-            }
-            else
-            {
-                TranslateFrame(sb, record, frame, '+');
+                else
+                {
+                    TranslateFrame(sb, record, frame, '+');
+                }
+
+                sb.AppendLine();
             }
 
-            sb.AppendLine();
+            return sb.ToString();
         }
-
-        return sb.ToString();
+        catch (Exception ex)
+        {
+            return ErrorResult.FromException(ex);
+        }
     }
 
     private static void TranslateFrame(StringBuilder sb, SequenceRecord record, int frame, char strand)

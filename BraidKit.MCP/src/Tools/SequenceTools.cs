@@ -46,7 +46,7 @@ internal class SequenceTools
             if (r.Url is not null) lines.Add($"   URL:  {r.Url}");
             lines.Add("");
         }
-        return string.Join("\n", lines);
+        return McpOutput.Truncate(string.Join("\n", lines));
     }
 
     [McpServerTool]
@@ -94,54 +94,49 @@ internal class SequenceTools
     [Description("k-mer 频率统计、熵、Zipf 幂律分析。用于密码子使用表、序列特征发现。")]
     public string Kmer(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
-        [Description("最大 n-gram 大小（默认 6）")] int maxN = 6)
-    {
-        try { return KmerAnalyzer.Analyze(filePath, maxN); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        [Description("最大 n-gram 大小（默认 6）")] int maxN = 6,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(KmerAnalyzer.Analyze(filePath, maxN, start, end));
 
     [McpServerTool]
-    [Description("滑动窗口熵剖面。用于 GC 含量分析、编码/非编码区边界检测。")]
+    [Description("熵分析。归一化熵值、自适应分段、组成异常区域检测。")]
     public string Entropy(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
-        [Description("窗口大小（默认 100）")] int windowSize = 100,
+        [Description("窗口大小（0=自动缩放）")] int windowSize = 0,
         [Description("步长（0=自动）")] int step = 0,
-        [Description("编码方式: raw（原始值）, gc（GC bias: G/C=1, A/T=0）")] string encoding = "raw")
-    {
-        try { return EntropyAnalyzer.Analyze(filePath, windowSize, step, encoding); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        [Description("编码方式: raw（原始值）, gc（GC bias）")] string encoding = "raw",
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(EntropyAnalyzer.Analyze(filePath, windowSize, step, encoding, start, end));
 
     [McpServerTool]
     [Description("自相关与周期性检测。用于检测密码子周期(3bp)、核小体重复(~147bp)等。")]
     public string Autocorrelation(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("最大滞后值（默认 50）")] int maxLag = 50,
-        [Description("编码方式: raw, gc, hydrophobicity")] string encoding = "raw")
-    {
-        try { return AutocorrAnalyzer.Analyze(filePath, maxLag, encoding); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        [Description("编码方式: raw, gc, hydrophobicity")] string encoding = "raw",
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(AutocorrAnalyzer.Analyze(filePath, maxLag, encoding, start, end));
 
     [McpServerTool]
     [Description("游程长度分析。用于检测同聚物（poly-A 尾巴、单碱基串联重复等）。")]
     public string RunLength(
-        [Description("FASTA/FASTQ 文件路径")] string filePath)
-    {
-        try { return RunLengthAnalyzer.Analyze(filePath); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(RunLengthAnalyzer.Analyze(filePath, start, end));
 
     [McpServerTool]
     [Description("重复序列检测。使用后缀数组检测串联重复、微卫星、SINE/LINE 等重复元件。")]
     public string Repeats(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("最小重复长度（默认 10）")] int minLength = 10,
-        [Description("显示前 N 个结果（默认 20）")] int topN = 20)
-    {
-        try { return RepeatsAnalyzer.Analyze(filePath, minLength, topN); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        [Description("显示前 N 个结果（默认 20）")] int topN = 20,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(RepeatsAnalyzer.Analyze(filePath, minLength, topN, start, end));
 
     [McpServerTool]
     [Description("逐点互信息分析。检测碱基/氨基酸之间的位置关联。支持多尺度分析。")]
@@ -149,29 +144,22 @@ internal class SequenceTools
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("窗口大小（默认 10）")] int windowSize = 10,
         [Description("模式: single（单尺度）, multi（多尺度 DNA 预设）")] string mode = "single",
-        [Description("显示前 N 对（默认 20）")] int topN = 20)
-    {
-        try { return PmiAnalyzer.Analyze(filePath, windowSize, mode, topN); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        [Description("显示前 N 对（默认 20）")] int topN = 20,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(PmiAnalyzer.Analyze(filePath, windowSize, mode, topN, start, end));
 
     [McpServerTool]
     [Description("计算多条序列间的归一化压缩距离（NCD）矩阵。")]
     public string Ncd(
         [Description("两个或多个 FASTA/FASTQ 文件路径")] string[] filePaths)
-    {
-        try { return NcdAnalyzer.Analyze(filePaths); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        => McpOutput.Truncate(NcdAnalyzer.Analyze(filePaths));
 
     [McpServerTool]
     [Description("基于 NCD 距离矩阵构建系统发育树（UPGMA 聚类），输出 Newick 格式。")]
     public string Phylogeny(
         [Description("三个或多个 FASTA/FASTQ 文件路径")] string[] filePaths)
-    {
-        try { return PhylogenyAnalyzer.Analyze(filePaths); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        => McpOutput.Truncate(PhylogenyAnalyzer.Analyze(filePaths));
 
     [McpServerTool]
     [Description("位置语法分析。在多条序列中发现位置特异性 k-mer，识别固定位置出现的保守基序。")]
@@ -180,21 +168,17 @@ internal class SequenceTools
         [Description("K-mer 大小（默认 6）")] int kmerSize = 6,
         [Description("位置分箱数（默认 10）")] int bins = 10,
         [Description("显示前 N 个结果（默认 20）")] int topN = 20)
-    {
-        try { return PositionGrammarAnalyzer.Analyze(filePath, kmerSize, bins, topN); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        => McpOutput.Truncate(PositionGrammarAnalyzer.Analyze(filePath, kmerSize, bins, topN));
 
     [McpServerTool]
     [Description("BPE 分词分析。通过迭代合并高频碱基/氨基酸对发现序列保守基序。")]
     public string Bpe(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("目标词汇量（默认 64）")] int vocabSize = 64,
-        [Description("显示前 N 个结果（默认 20）")] int topN = 20)
-    {
-        try { return BpeAnalyzer.Analyze(filePath, vocabSize, topN); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        [Description("显示前 N 个结果（默认 20）")] int topN = 20,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(BpeAnalyzer.Analyze(filePath, vocabSize, topN, start, end));
 
     [McpServerTool]
     [Description("Dot Plot 比较。生成两条序列的二维相似度矩阵，可视化同源区域和重复结构。")]
@@ -204,21 +188,17 @@ internal class SequenceTools
         [Description("滑动窗口大小（默认 100）")] int windowSize = 100,
         [Description("步长（默认 50）")] int stepSize = 50,
         [Description("输出格式: ascii, data")] string format = "ascii")
-    {
-        try { return DotPlotAnalyzer.Analyze(fileA, fileB, windowSize, stepSize, format); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        => McpOutput.Truncate(DotPlotAnalyzer.Analyze(fileA, fileB, windowSize, stepSize, format));
 
     [McpServerTool]
     [Description("LZ 字典分析。使用 LZ78/LZ77 分解发现序列重复元素词汇。")]
     public string Lz(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("模式: lz78（短语字典）, lz77（回溯匹配）")] string mode = "lz78",
-        [Description("显示前 N 个结果（默认 20）")] int topN = 20)
-    {
-        try { return LzAnalyzer.Analyze(filePath, mode, topN); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        [Description("显示前 N 个结果（默认 20）")] int topN = 20,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(LzAnalyzer.Analyze(filePath, mode, topN, start, end));
 
     [McpServerTool]
     [Description("小波变换多分辨率分析。检测不同尺度下的序列结构（等GC区、外显子边界等）。")]
@@ -226,105 +206,95 @@ internal class SequenceTools
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("分解层数（默认 4）")] int levels = 4,
         [Description("小波类型: haar, db4")] string wavelet = "haar",
-        [Description("编码: raw, gc, hydrophobicity")] string encoding = "gc")
-    {
-        try { return WaveletAnalyzer.Analyze(filePath, levels, wavelet, encoding); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        [Description("编码: raw, gc, hydrophobicity")] string encoding = "gc",
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(WaveletAnalyzer.Analyze(filePath, levels, wavelet, encoding, start, end));
 
     [McpServerTool]
     [Description("排列熵分析。度量基因组局部复杂度，对绝对值偏移不敏感。")]
     public string PermEntropy(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
-        [Description("最大阶数（默认 7）")] int maxOrder = 7)
-    {
-        try { return PermEntropyAnalyzer.Analyze(filePath, maxOrder); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        [Description("最大阶数（默认 7）")] int maxOrder = 7,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(PermEntropyAnalyzer.Analyze(filePath, maxOrder, start, end));
 
     [McpServerTool]
     [Description("频谱熵与 1/f 噪声分析。区分周期性、随机性和结构化序列区域。")]
     public string SpectralEntropy(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
-        [Description("编码: raw, gc, hydrophobicity")] string encoding = "gc")
-    {
-        try { return SpectralEntropyAnalyzer.Analyze(filePath, encoding); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        [Description("编码: raw, gc, hydrophobicity")] string encoding = "gc",
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(SpectralEntropyAnalyzer.Analyze(filePath, encoding, start, end));
 
-    // ── Bio-specific tools (M6) ──
+    // ── Bio-specific tools ──
 
     [McpServerTool]
     [Description("生成互补链或反向互补链。")]
     public string Complement(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
-        [Description("是否反向互补（默认 true）")] bool reverse = true)
-    {
-        try { return ComplementAnalyzer.Analyze(filePath, reverse); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        [Description("是否反向互补（默认 true）")] bool reverse = true,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(ComplementAnalyzer.Analyze(filePath, reverse, start, end));
 
     [McpServerTool]
     [Description("将 DNA/RNA 序列翻译为蛋白质。支持单框和六框翻译。")]
     public string Translate(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("阅读框（0/1/2）")] int frame = 0,
-        [Description("翻译全部 6 框")] bool allFrames = false)
-    {
-        try { return TranslateAnalyzer.Analyze(filePath, frame, allFrames); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        [Description("翻译全部 6 框")] bool allFrames = false,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(TranslateAnalyzer.Analyze(filePath, frame, allFrames, start, end));
 
     [McpServerTool]
     [Description("查找开放阅读框（ORF）。扫描全部 6 个阅读框，寻找起始密码子到终止密码子之间的区域。")]
     public string Orf(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
-        [Description("最小 ORF 长度（bp，默认 100）")] int minLength = 100)
-    {
-        try { return OrfAnalyzer.Analyze(filePath, minLength); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        [Description("最小 ORF 长度（bp，默认 100）")] int minLength = 100,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(OrfAnalyzer.Analyze(filePath, minLength, start, end));
 
     [McpServerTool]
     [Description("密码子使用频率表与 RSCU 偏倚分析。")]
     public string CodonUsage(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
-        [Description("阅读框（0/1/2）")] int frame = 0)
-    {
-        try { return CodonUsageAnalyzer.Analyze(filePath, frame); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        [Description("阅读框（0/1/2）")] int frame = 0,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(CodonUsageAnalyzer.Analyze(filePath, frame, start, end));
 
     [McpServerTool]
     [Description("GC 含量滑动窗口剖面。")]
     public string GcProfile(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
-        [Description("窗口大小（默认 100）")] int windowSize = 100,
-        [Description("步长（0=半窗口）")] int step = 0)
-    {
-        try { return GcProfileAnalyzer.Analyze(filePath, windowSize, step); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        [Description("窗口大小（0=自动）")] int windowSize = 0,
+        [Description("步长（0=自动）")] int step = 0,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(GcProfileAnalyzer.Analyze(filePath, windowSize, step, start, end));
 
     [McpServerTool]
     [Description("在序列中搜索 IUPAC 模式（支持模糊碱基：N=任意, R=A/G, Y=C/T 等）。")]
     public string Search(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("IUPAC 搜索模式（如 ATG, ATR, NATG）")] string pattern,
-        [Description("同时搜索反向互补链")] bool includeReverse = false)
-    {
-        try { return SearchAnalyzer.Analyze(filePath, pattern, includeReverse); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        [Description("同时搜索反向互补链")] bool includeReverse = false,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(SearchAnalyzer.Analyze(filePath, pattern, includeReverse, start, end));
 
     [McpServerTool]
     [Description("序列哈希指纹。用于去重和快速比对筛选。")]
     public string Fingerprint(
-        [Description("FASTA/FASTQ 文件路径")] string filePath)
-    {
-        try { return FingerprintAnalyzer.Analyze(filePath); }
-        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
-    }
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(FingerprintAnalyzer.Analyze(filePath, start, end));
 
     // ── Helpers ──
 

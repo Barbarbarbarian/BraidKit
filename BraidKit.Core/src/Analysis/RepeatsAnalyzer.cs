@@ -1,4 +1,5 @@
 using System.Text;
+using BraidKit.Core.Core;
 using BraidKit.Core.IO;
 using BraidKit.Core.Sequences;
 using Sequentia.Core;
@@ -7,59 +8,67 @@ namespace BraidKit.Core.Analysis;
 
 public static class RepeatsAnalyzer
 {
-    public static string Analyze(string filePath, int minLength = 10, int topN = 20)
+    public static string Analyze(string filePath, int minLength = 10, int topN = 20, int start = 0, int end = 0)
     {
-        var records = SequenceReader.Read(filePath);
-        var sb = new StringBuilder();
+        var err = ErrorResult.ValidateFile(filePath);
+        if (err is not null) return err;
 
-        foreach (var record in records)
+        try
         {
-            sb.AppendLine($"# {record.Header ?? record.Type.ToString()}");
-            sb.AppendLine($"Length: {record.Length:N0}  Min repeat length: {minLength}");
-            sb.AppendLine();
+            var records = SequenceReader.ReadRegion(filePath, start, end);
+            var sb = new StringBuilder();
 
-            var data = record.Sequence;
-            if (data.Length < 2) { sb.AppendLine("Sequence too short for repeat analysis."); continue; }
-
-            var sa = SuffixArray.Build(data);
-            var lcp = LcpArray.Build<byte>(data, sa);
-
-            var repeats = FindMaximalRepeats(data, sa, lcp, minLength);
-
-            if (repeats.Count == 0)
+            foreach (var record in records)
             {
-                sb.AppendLine("No significant repeats found.");
+                sb.AppendLine($"# {record.Header ?? record.Type.ToString()}");
+                sb.AppendLine($"Length: {record.Length:N0}  Min repeat length: {minLength}");
                 sb.AppendLine();
-                continue;
+
+                var data = record.Sequence;
+                if (data.Length < 2) { sb.AppendLine("Sequence too short for repeat analysis."); continue; }
+
+                var sa = SuffixArray.Build(data);
+                var lcp = LcpArray.Build<byte>(data, sa);
+
+                var repeats = FindMaximalRepeats(data, sa, lcp, minLength);
+
+                if (repeats.Count == 0)
+                {
+                    sb.AppendLine("No significant repeats found.");
+                    sb.AppendLine();
+                    continue;
+                }
+
+                repeats.Sort((a, b) => b.Occurrences.CompareTo(a.Occurrences));
+                var shown = repeats.Take(topN).ToList();
+
+                sb.AppendLine($"  {"#",-3} {"Length",6}  {"Occurrences",11}  {"Total%",7}  Sequence");
+                sb.AppendLine($"  {"---",-3} {"------",6}  {"-----------",11}  {"-------",7}  --------");
+
+                for (int i = 0; i < shown.Count; i++)
+                {
+                    var r = shown[i];
+                    var totalBp = (long)r.Length * r.Occurrences;
+                    var pct = (double)totalBp / data.Length * 100;
+                    var preview = GetPreview(data, r.FirstPos, Math.Min(r.Length, 50), record.Type);
+                    var trunc = r.Length > 50 ? "..." : "";
+                    sb.AppendLine($"  {i + 1,3} {r.Length,6}  {r.Occurrences,11}  {pct,6:F1}%  {preview}{trunc}");
+                }
+
+                var coveredBases = ComputeCoveredBases(repeats, data.Length);
+                sb.AppendLine();
+                sb.AppendLine($"Total distinct repeats: {repeats.Count}");
+                sb.AppendLine($"Unique bases covered:   {coveredBases:N0} ({(double)coveredBases / data.Length * 100:F1}% of sequence)");
+
+                sb.AppendLine();
             }
 
-            repeats.Sort((a, b) => b.Occurrences.CompareTo(a.Occurrences));
-            var shown = repeats.Take(topN).ToList();
-
-            sb.AppendLine($"  {"#",-3} {"Length",6}  {"Occurrences",11}  {"Total%",7}  Sequence");
-            sb.AppendLine($"  {"---",-3} {"------",6}  {"-----------",11}  {"-------",7}  --------");
-
-            for (int i = 0; i < shown.Count; i++)
-            {
-                var r = shown[i];
-                var totalBp = (long)r.Length * r.Occurrences;
-                var pct = (double)totalBp / data.Length * 100;
-                var preview = GetPreview(data, r.FirstPos, Math.Min(r.Length, 50), record.Type);
-                var trunc = r.Length > 50 ? "..." : "";
-                sb.AppendLine($"  {i + 1,3} {r.Length,6}  {r.Occurrences,11}  {pct,6:F1}%  {preview}{trunc}");
-            }
-
-            var totalRepeatedBp = repeats.Sum(r => (long)r.Length * r.Occurrences);
-            var coveredBases = ComputeCoveredBases(repeats, data.Length);
-            sb.AppendLine();
-            sb.AppendLine($"Total distinct repeats: {repeats.Count}");
-            sb.AppendLine($"Total bases in repeats: {totalRepeatedBp:N0} ({(double)totalRepeatedBp / data.Length * 100:F1}% of sequence)");
-            sb.AppendLine($"Unique bases covered:   {coveredBases:N0} ({(double)coveredBases / data.Length * 100:F1}% of sequence)");
-
-            sb.AppendLine();
+            return sb.ToString();
         }
-
-        return sb.ToString();
+        catch (Exception ex)
+        {
+            return ErrorResult.FromException(ex);
+        }
     }
 
     private static List<RepeatInfo> FindMaximalRepeats(

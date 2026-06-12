@@ -17,6 +17,23 @@ public static class SequenceReader
         };
     }
 
+    public static IEnumerable<SequenceRecord> ReadRegion(string path, int start = 0, int end = 0)
+    {
+        foreach (var rec in Read(path))
+        {
+            if (start > 0 || end > 0)
+            {
+                var s = start > 0 ? start : 1;
+                var e = end > 0 ? end : rec.Length;
+                yield return rec.Subsequence(s, e);
+            }
+            else
+            {
+                yield return rec;
+            }
+        }
+    }
+
     public static IEnumerable<SequenceRecord> ReadFromText(string text)
     {
         using var reader = new StringReader(text);

@@ -1,4 +1,5 @@
 using System.Text;
+using BraidKit.Core.Core;
 using BraidKit.Core.IO;
 using BraidKit.Core.Sequences;
 
@@ -9,64 +10,74 @@ public static class OrfAnalyzer
     private const byte START_CODON = (byte)AminoAcid.Met;
     private const byte STOP_CODON = (byte)AminoAcid.Stop;
 
-    public static string Analyze(string filePath, int minLength = 100)
+    public static string Analyze(string filePath, int minLength = 100, int start = 0, int end = 0)
     {
-        var records = SequenceReader.Read(filePath);
-        var sb = new StringBuilder();
+        var err = ErrorResult.ValidateFile(filePath);
+        if (err is not null) return err;
 
-        foreach (var record in records)
+        try
         {
-            if (record.Type is not (SequenceType.DNA or SequenceType.RNA))
+            var records = SequenceReader.ReadRegion(filePath, start, end);
+            var sb = new StringBuilder();
+
+            foreach (var record in records)
             {
-                sb.AppendLine($"# {record.Header}: skipped (not DNA/RNA)");
-                continue;
-            }
+                if (record.Type is not (SequenceType.DNA or SequenceType.RNA))
+                {
+                    sb.AppendLine($"# {record.Header}: skipped (not DNA/RNA)");
+                    continue;
+                }
 
-            sb.AppendLine($"# {record.Header ?? record.Type.ToString()}");
-            sb.AppendLine($"Length: {record.Length:N0}  Min ORF length: {minLength} bp ({minLength / 3} aa)");
-            sb.AppendLine();
-
-            var allOrfs = new List<OrfInfo>();
-
-            for (int f = 0; f < 3; f++)
-            {
-                FindOrfs(record.Sequence, f, '+', minLength, allOrfs);
-            }
-
-            var rc = NucleotideHelper.GetReverseComplement(record.Sequence);
-            for (int f = 0; f < 3; f++)
-            {
-                FindOrfs(rc, f, '-', minLength, allOrfs);
-            }
-
-            allOrfs.Sort((a, b) => b.Length.CompareTo(a.Length));
-
-            sb.AppendLine($"Total ORFs found: {allOrfs.Count}");
-            sb.AppendLine();
-
-            if (allOrfs.Count == 0)
-            {
-                sb.AppendLine("No ORFs meeting the minimum length criteria.");
+                sb.AppendLine($"# {record.Header ?? record.Type.ToString()}");
+                sb.AppendLine($"Length: {record.Length:N0}  Min ORF length: {minLength} bp ({minLength / 3} aa)");
                 sb.AppendLine();
-                continue;
+
+                var allOrfs = new List<OrfInfo>();
+
+                for (int f = 0; f < 3; f++)
+                {
+                    FindOrfs(record.Sequence, f, '+', minLength, allOrfs);
+                }
+
+                var rc = NucleotideHelper.GetReverseComplement(record.Sequence);
+                for (int f = 0; f < 3; f++)
+                {
+                    FindOrfs(rc, f, '-', minLength, allOrfs);
+                }
+
+                allOrfs.Sort((a, b) => b.Length.CompareTo(a.Length));
+
+                sb.AppendLine($"Total ORFs found: {allOrfs.Count}");
+                sb.AppendLine();
+
+                if (allOrfs.Count == 0)
+                {
+                    sb.AppendLine("No ORFs meeting the minimum length criteria.");
+                    sb.AppendLine();
+                    continue;
+                }
+
+                sb.AppendLine($"  {"#",3}  {"Frame",7}  {"Start",7}  {"End",7}  {"Length",7}  {"Codons",7}  First 5 aa");
+                sb.AppendLine($"  {"---",3}  {"-------",7}  {"-------",7}  {"-------",7}  {"-------",7}  {"-------",7} ----------");
+
+                for (int i = 0; i < allOrfs.Count; i++)
+                {
+                    var orf = allOrfs[i];
+                    var first5 = orf.Protein.Length >= 5
+                        ? AminoAcidHelper.ToString(orf.Protein.AsSpan(0, 5))
+                        : AminoAcidHelper.ToString(orf.Protein);
+                    sb.AppendLine($"  {i + 1,3}  {orf.Frame,7}  {orf.Start,7}  {orf.End,7}  {orf.Length,7}  {orf.Length / 3,7}  {first5}");
+                }
+
+                sb.AppendLine();
             }
 
-            sb.AppendLine($"  {"#",3}  {"Frame",7}  {"Start",7}  {"End",7}  {"Length",7}  {"Codons",7}  First 5 aa");
-            sb.AppendLine($"  {"---",3}  {"-------",7}  {"-------",7}  {"-------",7}  {"-------",7}  {"-------",7} ----------");
-
-            for (int i = 0; i < allOrfs.Count; i++)
-            {
-                var orf = allOrfs[i];
-                var first5 = orf.Protein.Length >= 5
-                    ? AminoAcidHelper.ToString(orf.Protein.AsSpan(0, 5))
-                    : AminoAcidHelper.ToString(orf.Protein);
-                sb.AppendLine($"  {i + 1,3}  {orf.Frame,7}  {orf.Start,7}  {orf.End,7}  {orf.Length,7}  {orf.Length / 3,7}  {first5}");
-            }
-
-            sb.AppendLine();
+            return sb.ToString();
         }
-
-        return sb.ToString();
+        catch (Exception ex)
+        {
+            return ErrorResult.FromException(ex);
+        }
     }
 
     private static void FindOrfs(ReadOnlySpan<byte> seq, int frame, char strand, int minLength, List<OrfInfo> results)

@@ -29,6 +29,23 @@ public sealed class SequenceRecord
 
     public double[] ToNumeric(NumericEncoding encoding) =>
         NumericEncoder.Encode(Sequence, Type, encoding);
+
+    public SequenceRecord Subsequence(int start, int end)
+    {
+        var s = Math.Max(0, start - 1);
+        var e = Math.Min(Length, end);
+        if (s >= e) throw new ArgumentException($"Invalid region: start={start}, end={end}");
+
+        var seq = Sequence.AsSpan(s, e - s).ToArray();
+        var qual = Qualities?.AsSpan(s, e - s).ToArray();
+        return new SequenceRecord(
+            $"{Header} [region {start}-{end}]",
+            seq,
+            qual,
+            Type,
+            Strand,
+            Frame);
+    }
 }
 
 public enum NumericEncoding

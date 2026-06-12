@@ -1,4 +1,5 @@
 using System.Text;
+using BraidKit.Core.Core;
 using BraidKit.Core.IO;
 using BraidKit.Core.Sequences;
 
@@ -8,41 +9,51 @@ public static class SearchAnalyzer
 {
     private static readonly byte[][] IupacExpand = BuildIupacExpand();
 
-    public static string Analyze(string filePath, string pattern, bool includeReverse = false)
+    public static string Analyze(string filePath, string pattern, bool includeReverse = false, int start = 0, int end = 0)
     {
-        var records = SequenceReader.Read(filePath);
-        var sb = new StringBuilder();
+        var err = ErrorResult.ValidateFile(filePath);
+        if (err is not null) return err;
 
-        var queryBytes = NucleotideHelper.Parse(pattern.ToUpperInvariant());
-        var expanded = ExpandPattern(queryBytes);
-
-        foreach (var record in records)
+        try
         {
-            if (record.Type is not (SequenceType.DNA or SequenceType.RNA))
+            var records = SequenceReader.ReadRegion(filePath, start, end);
+            var sb = new StringBuilder();
+
+            var queryBytes = NucleotideHelper.Parse(pattern.ToUpperInvariant());
+            var expanded = ExpandPattern(queryBytes);
+
+            foreach (var record in records)
             {
-                sb.AppendLine($"# {record.Header}: skipped (not DNA/RNA)");
-                continue;
+                if (record.Type is not (SequenceType.DNA or SequenceType.RNA))
+                {
+                    sb.AppendLine($"# {record.Header}: skipped (not DNA/RNA)");
+                    continue;
+                }
+
+                sb.AppendLine($"# {record.Header ?? record.Type.ToString()}");
+                sb.AppendLine($"Pattern: {pattern}  Length: {queryBytes.Length}");
+                sb.AppendLine($"Include reverse complement: {includeReverse}");
+                sb.AppendLine();
+
+                SearchInSequence(sb, record, expanded, queryBytes.Length, pattern, "+");
+
+                if (includeReverse)
+                {
+                    var rcPattern = NucleotideHelper.GetReverseComplement(queryBytes);
+                    var rcExpanded = ExpandPattern(rcPattern);
+                    var rcStr = NucleotideHelper.ToString(rcPattern, record.Type);
+                    SearchInSequence(sb, record, rcExpanded, rcPattern.Length, $"{rcStr} (rev-comp)", "+");
+                }
+
+                sb.AppendLine();
             }
 
-            sb.AppendLine($"# {record.Header ?? record.Type.ToString()}");
-            sb.AppendLine($"Pattern: {pattern}  Length: {queryBytes.Length}");
-            sb.AppendLine($"Include reverse complement: {includeReverse}");
-            sb.AppendLine();
-
-            SearchInSequence(sb, record, expanded, queryBytes.Length, pattern, "+");
-
-            if (includeReverse)
-            {
-                var rcPattern = NucleotideHelper.GetReverseComplement(queryBytes);
-                var rcExpanded = ExpandPattern(rcPattern);
-                var rcStr = NucleotideHelper.ToString(rcPattern, record.Type);
-                SearchInSequence(sb, record, rcExpanded, rcPattern.Length, $"{rcStr} (rev-comp)", "+");
-            }
-
-            sb.AppendLine();
+            return sb.ToString();
         }
-
-        return sb.ToString();
+        catch (Exception ex)
+        {
+            return ErrorResult.FromException(ex);
+        }
     }
 
     private static void SearchInSequence(StringBuilder sb, SequenceRecord record,

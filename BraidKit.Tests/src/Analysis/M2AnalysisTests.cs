@@ -39,7 +39,7 @@ public class M2AnalysisTests : IDisposable
     public void Entropy_Dna_SlidingWindow_ReturnsProfile()
     {
         var result = EntropyAnalyzer.Analyze(Path.Combine(_tmpDir, "dna.fasta"), 10, 5, "gc");
-        Assert.Contains("GC", result);
+        Assert.Contains("Normalized", result);
         Assert.Contains("window", result.ToLowerInvariant());
     }
 
@@ -47,7 +47,16 @@ public class M2AnalysisTests : IDisposable
     public void Entropy_RawEncoding_ReturnsProfile()
     {
         var result = EntropyAnalyzer.Analyze(Path.Combine(_tmpDir, "dna.fasta"), 10, 5, "raw");
+        Assert.Contains("Normalized", result);
         Assert.Contains("window", result.ToLowerInvariant());
+    }
+
+    [Fact]
+    public void Entropy_AutoWindowSize_Works()
+    {
+        var result = EntropyAnalyzer.Analyze(Path.Combine(_tmpDir, "dna.fasta"), 0, 0, "raw");
+        Assert.Contains("Normalized", result);
+        Assert.Contains("Sliding Window", result);
     }
 
     // ── AutocorrAnalyzer ──

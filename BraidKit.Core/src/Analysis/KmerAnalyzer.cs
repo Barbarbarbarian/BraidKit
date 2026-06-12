@@ -1,4 +1,5 @@
 using System.Text;
+using BraidKit.Core.Core;
 using BraidKit.Core.IO;
 using BraidKit.Core.Sequences;
 using Sequentia.Analysis;
@@ -7,34 +8,44 @@ namespace BraidKit.Core.Analysis;
 
 public static class KmerAnalyzer
 {
-    public static string Analyze(string filePath, int maxN = 6)
+    public static string Analyze(string filePath, int maxN = 6, int start = 0, int end = 0)
     {
-        var records = SequenceReader.Read(filePath);
-        var sb = new StringBuilder();
+        var err = ErrorResult.ValidateFile(filePath);
+        if (err is not null) return err;
 
-        foreach (var record in records)
+        try
         {
-            sb.AppendLine($"# {record.Header ?? record.Type.ToString()}");
-            sb.AppendLine($"Length: {record.Length:N0} {GetTypeLabel(record.Type)}");
-            sb.AppendLine();
+            var records = SequenceReader.ReadRegion(filePath, start, end);
+            var sb = new StringBuilder();
 
-            AppendNgramResults(sb, record.Sequence, record.Type, maxN);
-
-            sb.AppendLine();
-            sb.AppendLine("--- Conditional Entropy Curve ---");
-            sb.AppendLine("  n   H(n)      ΔH(n)");
-            sb.AppendLine("  --  --------  --------");
-
-            var curve = NgramAnalyzer.ConditionalEntropyCurve<byte>(record.Sequence, maxN);
-            for (int n = 1; n <= maxN; n++)
+            foreach (var record in records)
             {
-                sb.AppendLine($"  {n,2}  {curve[n - 1].H,8:F4}  {curve[n - 1].H,8:F4}");
+                sb.AppendLine($"# {record.Header ?? record.Type.ToString()}");
+                sb.AppendLine($"Length: {record.Length:N0} {GetTypeLabel(record.Type)}");
+                sb.AppendLine();
+
+                AppendNgramResults(sb, record.Sequence, record.Type, maxN);
+
+                sb.AppendLine();
+                sb.AppendLine("--- Conditional Entropy Curve ---");
+                sb.AppendLine("  n   H(n)      ΔH(n)");
+                sb.AppendLine("  --  --------  --------");
+
+                var curve = NgramAnalyzer.ConditionalEntropyCurve<byte>(record.Sequence, maxN);
+                for (int n = 1; n <= maxN; n++)
+                {
+                    sb.AppendLine($"  {n,2}  {curve[n - 1].H,8:F4}  {curve[n - 1].H,8:F4}");
+                }
+
+                sb.AppendLine();
             }
 
-            sb.AppendLine();
+            return sb.ToString();
         }
-
-        return sb.ToString();
+        catch (Exception ex)
+        {
+            return ErrorResult.FromException(ex);
+        }
     }
 
     private static void AppendNgramResults(StringBuilder sb, ReadOnlySpan<byte> data, SequenceType type, int maxN)
