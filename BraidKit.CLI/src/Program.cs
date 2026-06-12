@@ -1,5 +1,6 @@
 ﻿using System.CommandLine;
 using System.Text;
+using BraidKit.Core.Analysis;
 using BraidKit.Core.DataSource;
 
 Console.OutputEncoding = Encoding.UTF8;
@@ -124,6 +125,68 @@ dbCmd.SetAction(_ =>
     Console.WriteLine("  uniprot  UniProt — protein sequences, functional annotations");
 });
 rootCmd.Subcommands.Add(dbCmd);
+
+// --- k-mer ---
+var kmerCmd = new Command("kmer", "k-mer frequency, entropy, and Zipf analysis");
+var kmerFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var kmerMaxNOpt = new Option<int>("--max-n", "-n") { DefaultValueFactory = _ => 6, Description = "Maximum n-gram size" };
+kmerCmd.Arguments.Add(kmerFileArg);
+kmerCmd.Options.Add(kmerMaxNOpt);
+kmerCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(kmerFileArg)!;
+    var maxN = parseResult.GetValue(kmerMaxNOpt);
+    Console.WriteLine(KmerAnalyzer.Analyze(file, maxN));
+});
+rootCmd.Subcommands.Add(kmerCmd);
+
+// --- entropy ---
+var entropyCmd = new Command("entropy", "Sliding window entropy profile");
+var entropyFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var entropyWinOpt = new Option<int>("--window", "-w") { DefaultValueFactory = _ => 100, Description = "Window size" };
+var entropyStepOpt = new Option<int>("--step", "-s") { DefaultValueFactory = _ => 0, Description = "Step size (0 = auto)" };
+var entropyEncOpt = new Option<string>("--encoding", "-e") { DefaultValueFactory = _ => "raw", Description = "Encoding: raw, gc" };
+entropyCmd.Arguments.Add(entropyFileArg);
+entropyCmd.Options.Add(entropyWinOpt);
+entropyCmd.Options.Add(entropyStepOpt);
+entropyCmd.Options.Add(entropyEncOpt);
+entropyCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(entropyFileArg)!;
+    var win = parseResult.GetValue(entropyWinOpt);
+    var step = parseResult.GetValue(entropyStepOpt);
+    var enc = parseResult.GetValue(entropyEncOpt)!;
+    Console.WriteLine(EntropyAnalyzer.Analyze(file, win, step, enc));
+});
+rootCmd.Subcommands.Add(entropyCmd);
+
+// --- autocorr ---
+var autocorrCmd = new Command("autocorr", "Autocorrelation and periodicity detection");
+var autocorrFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var autocorrLagOpt = new Option<int>("--max-lag", "-l") { DefaultValueFactory = _ => 50, Description = "Maximum lag" };
+var autocorrEncOpt = new Option<string>("--encoding", "-e") { DefaultValueFactory = _ => "raw", Description = "Encoding: raw, gc, hydrophobicity" };
+autocorrCmd.Arguments.Add(autocorrFileArg);
+autocorrCmd.Options.Add(autocorrLagOpt);
+autocorrCmd.Options.Add(autocorrEncOpt);
+autocorrCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(autocorrFileArg)!;
+    var lag = parseResult.GetValue(autocorrLagOpt);
+    var enc = parseResult.GetValue(autocorrEncOpt)!;
+    Console.WriteLine(AutocorrAnalyzer.Analyze(file, lag, enc));
+});
+rootCmd.Subcommands.Add(autocorrCmd);
+
+// --- run-length ---
+var runlenCmd = new Command("run-length", "Run-length analysis (homopolymer detection)");
+var runlenFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+runlenCmd.Arguments.Add(runlenFileArg);
+runlenCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(runlenFileArg)!;
+    Console.WriteLine(RunLengthAnalyzer.Analyze(file));
+});
+rootCmd.Subcommands.Add(runlenCmd);
 
 // --- helpers ---
 static ISequenceService? CreateService(string db)

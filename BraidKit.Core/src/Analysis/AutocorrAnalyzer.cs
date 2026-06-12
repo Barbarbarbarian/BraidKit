@@ -1,0 +1,71 @@
+using System.Text;
+using BraidKit.Core.IO;
+using BraidKit.Core.Sequences;
+using Sequentia.Analysis;
+
+namespace BraidKit.Core.Analysis;
+
+public static class AutocorrAnalyzer
+{
+    public static string Analyze(string filePath, int maxLag = 50, string encoding = "raw")
+    {
+        var records = SequenceReader.Read(filePath);
+        var sb = new StringBuilder();
+
+        foreach (var record in records)
+        {
+            sb.AppendLine($"# {record.Header ?? record.Type.ToString()}");
+            sb.AppendLine($"Length: {record.Length:N0}  Max Lag: {maxLag}");
+            sb.AppendLine();
+
+            double[] signal;
+            if (encoding == "gc" && record.Type == SequenceType.DNA)
+            {
+                sb.AppendLine("Encoding: GC bias (G/C=1, A/T=0)");
+                signal = record.ToNumeric(NumericEncoding.GCBias);
+            }
+            else if (encoding == "hydrophobicity" && record.Type == SequenceType.Protein)
+            {
+                sb.AppendLine("Encoding: Kyte-Doolittle hydrophobicity");
+                signal = record.ToNumeric(NumericEncoding.Hydrophobicity);
+            }
+            else
+            {
+                sb.AppendLine("Encoding: raw symbol values");
+                signal = NumericEncoder.Encode(record.Sequence, record.Type, NumericEncoding.RawNumeric);
+            }
+
+            var result = Autocorrelation.Analyze<double>(signal, maxLag);
+
+            sb.AppendLine("  Lag   Value      Z-Score");
+            sb.AppendLine("  ----  --------   --------");
+
+            for (int i = 0; i < result.Values.Length; i++)
+            {
+                var peak = result.Peaks.FirstOrDefault(p => p.Lag == i);
+                var marker = peak is not null ? " ★" : "";
+                sb.AppendLine($"  {i,4}  {result.Values[i],8:F4}  {peak?.ZScore ?? 0,8:F2}{marker}");
+            }
+
+            if (result.Peaks.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("Peaks:");
+                foreach (var p in result.Peaks)
+                {
+                    sb.AppendLine($"  Lag {p.Lag}: value={p.Value:F4}, z-score={p.ZScore:F2}");
+                    if (record.Type is SequenceType.DNA or SequenceType.RNA)
+                    {
+                        if (p.Lag == 3) sb.AppendLine("    → Codon periodicity (3 bp reading frame)");
+                        else if (p.Lag is >= 140 and <= 155) sb.AppendLine("    → Nucleosome repeat (~147 bp)");
+                        else if (p.Lag is >= 190 and <= 210) sb.AppendLine("    → Nucleosome + linker (~200 bp)");
+                    }
+                }
+            }
+
+            sb.AppendLine();
+        }
+
+        return sb.ToString();
+    }
+}

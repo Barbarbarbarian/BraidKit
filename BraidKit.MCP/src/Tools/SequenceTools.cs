@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using BraidKit.Core.Analysis;
 using BraidKit.Core.DataSource;
 using ModelContextProtocol.Server;
 
@@ -15,70 +16,45 @@ internal class SequenceTools
         ["uniprot"] = new UniProtService(_http),
     };
 
+    // ── Online data retrieval ──
+
     [McpServerTool]
     [Description("搜索序列数据库（NCBI GenBank / Ensembl / UniProt），返回序列元信息。")]
     public async Task<string> SearchSequence(
-        [Description("数据库名称: ncbi（核酸+蛋白质）, ensembl（基因组）, uniprot（蛋白质）")]
-        string database,
-        [Description("搜索关键词，如基因名 'TP53'、accession 'NM_001256799'")]
-        string query,
-        [Description("返回结果最大数量（默认 20）")]
-        int maxResults = 20,
-        [Description("物种过滤，如 'human'、'mouse'")]
-        string? organism = null)
+        string database, string query, int maxResults = 20, string? organism = null)
     {
         if (!_services.TryGetValue(database.ToLowerInvariant(), out var service))
             return $"不支持的数据库: {database}。支持: {string.Join(", ", _services.Keys)}";
 
         var result = await service.SearchAsync(new SeqSearchRequest
         {
-            Query = query,
-            Database = database,
-            MaxResults = maxResults,
-            Organism = organism,
+            Query = query, Database = database, MaxResults = maxResults, Organism = organism,
         });
 
         if (result.Records.Count == 0)
             return $"未找到与 '{query}' 相关的序列。";
 
-        var lines = new List<string>
-        {
-            $"共找到 {result.TotalCount} 条结果，显示前 {result.Records.Count} 条",
-            "",
-        };
-
+        var lines = new List<string> { $"共找到 {result.TotalCount} 条结果，显示前 {result.Records.Count} 条", "" };
         for (int i = 0; i < result.Records.Count; i++)
         {
             var r = result.Records[i];
             lines.Add($"{i + 1}. {r.Accession}");
-            if (r.Name is not null)
-                lines.Add($"   名称: {r.Name}");
-            if (r.Organism is not null)
-                lines.Add($"   物种: {r.Organism}");
-            if (r.SequenceType is not null)
-                lines.Add($"   类型: {r.SequenceType}");
+            if (r.Name is not null) lines.Add($"   名称: {r.Name}");
+            if (r.Organism is not null) lines.Add($"   物种: {r.Organism}");
+            if (r.SequenceType is not null) lines.Add($"   类型: {r.SequenceType}");
             lines.Add($"   长度: {r.Length:N0} bp/aa");
-            if (r.Url is not null)
-                lines.Add($"   URL:  {r.Url}");
+            if (r.Url is not null) lines.Add($"   URL:  {r.Url}");
             lines.Add("");
         }
-
         return string.Join("\n", lines);
     }
 
     [McpServerTool]
     [Description("按 accession 编号下载序列，保存为 FASTA 文件。")]
-    public async Task<string> FetchSequence(
-        [Description("数据库名称: ncbi, ensembl, uniprot")]
-        string database,
-        [Description("序列 accession 编号，如 'NM_001256799'、'P04637'、'ENST00000269305'")]
-        string id,
-        [Description("保存目录路径，FASTA 文件自动以 accession 命名")]
-        string outputDir)
+    public async Task<string> FetchSequence(string database, string id, string outputDir)
     {
         if (!_services.TryGetValue(database.ToLowerInvariant(), out var service))
             return $"不支持的数据库: {database}。支持: {string.Join(", ", _services.Keys)}";
-
         if (!Directory.Exists(outputDir))
             return $"目录不存在: {outputDir}";
 
@@ -90,39 +66,73 @@ internal class SequenceTools
 
             var filename = $"{SanitizeFilename(record.Accession)}.fasta";
             var path = Path.Combine(outputDir, filename);
-
             using var writer = new StreamWriter(path);
             writer.WriteLine($">{record.Accession} {record.Name ?? ""} [{record.Organism ?? ""}]");
             WriteFastaLines(writer, record.Sequence);
 
-            var lines = new List<string>
-            {
-                $"已保存: {path} ({record.Sequence.Length:N0} bp/aa)",
-                $"Accession: {record.Accession}",
-                $"Database:  {record.Database}",
-            };
+            var lines = new List<string> { $"已保存: {path} ({record.Sequence.Length:N0} bp/aa)" };
+            lines.Add($"Accession: {record.Accession}");
+            lines.Add($"Database:  {record.Database}");
             if (record.Organism is not null) lines.Add($"Organism:  {record.Organism}");
             if (record.Url is not null) lines.Add($"URL:       {record.Url}");
-
             return string.Join("\n", lines);
         }
-        catch (Exception ex)
-        {
-            return $"获取序列失败: {ex.Message}";
-        }
+        catch (Exception ex) { return $"获取序列失败: {ex.Message}"; }
     }
 
     [McpServerTool]
     [Description("列出可用的序列数据库及其说明。")]
-    public string Databases()
+    public string Databases() => string.Join("\n",
+        "可用数据库:", "",
+        "  ncbi     NCBI GenBank — 核酸与蛋白质序列",
+        "  ensembl  Ensembl — 基因组序列、转录本、基因注释",
+        "  uniprot  UniProt — 蛋白质序列、功能注释");
+
+    // ── Analysis tools ──
+
+    [McpServerTool]
+    [Description("k-mer 频率统计、熵、Zipf 幂律分析。用于密码子使用表、序列特征发现。")]
+    public string Kmer(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("最大 n-gram 大小（默认 6）")] int maxN = 6)
     {
-        return string.Join("\n",
-            "可用数据库:",
-            "",
-            "  ncbi     NCBI GenBank — 核酸与蛋白质序列（支持 E-utilities 搜索和下载）",
-            "  ensembl  Ensembl — 基因组序列、转录本、基因注释",
-            "  uniprot  UniProt — 蛋白质序列、功能注释、跨数据库引用");
+        try { return KmerAnalyzer.Analyze(filePath, maxN); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
     }
+
+    [McpServerTool]
+    [Description("滑动窗口熵剖面。用于 GC 含量分析、编码/非编码区边界检测。")]
+    public string Entropy(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("窗口大小（默认 100）")] int windowSize = 100,
+        [Description("步长（0=自动）")] int step = 0,
+        [Description("编码方式: raw（原始值）, gc（GC bias: G/C=1, A/T=0）")] string encoding = "raw")
+    {
+        try { return EntropyAnalyzer.Analyze(filePath, windowSize, step, encoding); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
+    [Description("自相关与周期性检测。用于检测密码子周期(3bp)、核小体重复(~147bp)等。")]
+    public string Autocorrelation(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("最大滞后值（默认 50）")] int maxLag = 50,
+        [Description("编码方式: raw, gc, hydrophobicity")] string encoding = "raw")
+    {
+        try { return AutocorrAnalyzer.Analyze(filePath, maxLag, encoding); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
+    [Description("游程长度分析。用于检测同聚物（poly-A 尾巴、单碱基串联重复等）。")]
+    public string RunLength(
+        [Description("FASTA/FASTQ 文件路径")] string filePath)
+    {
+        try { return RunLengthAnalyzer.Analyze(filePath); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    // ── Helpers ──
 
     private static void WriteFastaLines(StreamWriter writer, string seq, int lineLen = 70)
     {
@@ -137,10 +147,7 @@ internal class SequenceTools
     {
         var chars = accession.ToCharArray();
         for (int i = 0; i < chars.Length; i++)
-        {
-            if (Path.GetInvalidFileNameChars().Contains(chars[i]))
-                chars[i] = '_';
-        }
+            if (Path.GetInvalidFileNameChars().Contains(chars[i])) chars[i] = '_';
         return new string(chars);
     }
 }
