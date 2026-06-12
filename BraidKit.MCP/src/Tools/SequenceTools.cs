@@ -132,6 +132,40 @@ internal class SequenceTools
         catch (Exception ex) { return $"分析失败: {ex.Message}"; }
     }
 
+    [McpServerTool]
+    [Description("重复序列检测。使用后缀数组检测串联重复、微卫星、SINE/LINE 等重复元件。")]
+    public string Repeats(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("最小重复长度（默认 10）")] int minLength = 10,
+        [Description("显示前 N 个结果（默认 20）")] int topN = 20)
+    {
+        try { return RepeatsAnalyzer.Analyze(filePath, minLength, topN); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
+    [Description("序列比对与差异检测。比较两条序列的编辑距离，定位 SNP 和 indel。")]
+    public string Compare(
+        [Description("第一条序列的 FASTA/FASTQ 文件路径")] string fileA,
+        [Description("第二条序列的 FASTA/FASTQ 文件路径")] string fileB,
+        [Description("差异位点上下文显示长度（默认 5）")] int contextSize = 5)
+    {
+        try { return CompareAnalyzer.Analyze(fileA, fileB, contextSize); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
+    [McpServerTool]
+    [Description("逐点互信息分析。检测碱基/氨基酸之间的位置关联。支持多尺度分析。")]
+    public string Pmi(
+        [Description("FASTA/FASTQ 文件路径")] string filePath,
+        [Description("窗口大小（默认 10）")] int windowSize = 10,
+        [Description("模式: single（单尺度）, multi（多尺度 DNA 预设）")] string mode = "single",
+        [Description("显示前 N 对（默认 20）")] int topN = 20)
+    {
+        try { return PmiAnalyzer.Analyze(filePath, windowSize, mode, topN); }
+        catch (Exception ex) { return $"分析失败: {ex.Message}"; }
+    }
+
     // ── Helpers ──
 
     private static void WriteFastaLines(StreamWriter writer, string seq, int lineLen = 70)

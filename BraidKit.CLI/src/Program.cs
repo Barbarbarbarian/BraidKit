@@ -188,6 +188,60 @@ runlenCmd.SetAction(parseResult =>
 });
 rootCmd.Subcommands.Add(runlenCmd);
 
+// --- repeats ---
+var repeatsCmd = new Command("repeats", "Repeat sequence detection (tandem repeats, microsatellites)");
+var repeatsFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var repeatsMinLenOpt = new Option<int>("--min-length", "-l") { DefaultValueFactory = _ => 10, Description = "Minimum repeat length" };
+var repeatsTopNOpt = new Option<int>("--top", "-n") { DefaultValueFactory = _ => 20, Description = "Number of top results" };
+repeatsCmd.Arguments.Add(repeatsFileArg);
+repeatsCmd.Options.Add(repeatsMinLenOpt);
+repeatsCmd.Options.Add(repeatsTopNOpt);
+repeatsCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(repeatsFileArg)!;
+    var minLen = parseResult.GetValue(repeatsMinLenOpt);
+    var topN = parseResult.GetValue(repeatsTopNOpt);
+    Console.WriteLine(RepeatsAnalyzer.Analyze(file, minLen, topN));
+});
+rootCmd.Subcommands.Add(repeatsCmd);
+
+// --- compare ---
+var compareCmd = new Command("compare", "Compare two sequences (edit distance, SNP/indel detection)");
+var compareFileAArg = new Argument<string>("file-a") { Description = "First FASTA/FASTQ file" };
+var compareFileBArg = new Argument<string>("file-b") { Description = "Second FASTA/FASTQ file" };
+var compareCtxOpt = new Option<int>("--context", "-c") { DefaultValueFactory = _ => 5, Description = "Context size around differences" };
+compareCmd.Arguments.Add(compareFileAArg);
+compareCmd.Arguments.Add(compareFileBArg);
+compareCmd.Options.Add(compareCtxOpt);
+compareCmd.SetAction(parseResult =>
+{
+    var fileA = parseResult.GetValue(compareFileAArg)!;
+    var fileB = parseResult.GetValue(compareFileBArg)!;
+    var ctx = parseResult.GetValue(compareCtxOpt);
+    Console.WriteLine(CompareAnalyzer.Analyze(fileA, fileB, ctx));
+});
+rootCmd.Subcommands.Add(compareCmd);
+
+// --- pmi ---
+var pmiCmd = new Command("pmi", "Pointwise mutual information (base/residue association)");
+var pmiFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
+var pmiWinOpt = new Option<int>("--window", "-w") { DefaultValueFactory = _ => 10, Description = "Window size" };
+var pmiModeOpt = new Option<string>("--mode", "-m") { DefaultValueFactory = _ => "single", Description = "Mode: single, multi" };
+var pmiTopOpt = new Option<int>("--top", "-n") { DefaultValueFactory = _ => 20, Description = "Number of top pairs" };
+pmiCmd.Arguments.Add(pmiFileArg);
+pmiCmd.Options.Add(pmiWinOpt);
+pmiCmd.Options.Add(pmiModeOpt);
+pmiCmd.Options.Add(pmiTopOpt);
+pmiCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(pmiFileArg)!;
+    var win = parseResult.GetValue(pmiWinOpt);
+    var mode = parseResult.GetValue(pmiModeOpt)!;
+    var topN = parseResult.GetValue(pmiTopOpt);
+    Console.WriteLine(PmiAnalyzer.Analyze(file, win, mode, topN));
+});
+rootCmd.Subcommands.Add(pmiCmd);
+
 // --- helpers ---
 static ISequenceService? CreateService(string db)
 {
