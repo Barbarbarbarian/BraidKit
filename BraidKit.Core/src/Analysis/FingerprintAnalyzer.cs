@@ -53,16 +53,6 @@ public static class FingerprintAnalyzer
         }
     }
 
-    public static string AnalyzeFromRecord(SequenceRecord record)
-    {
-        var md5 = ComputeHash(record.Sequence, "MD5");
-        var sha256 = ComputeHash(record.Sequence, "SHA256");
-        var sb = new StringBuilder();
-        sb.AppendLine($"  MD5:    {md5}");
-        sb.AppendLine($"  SHA256: {sha256}");
-        return sb.ToString();
-    }
-
     private static string ComputeHash(byte[] data, string algorithm)
     {
         byte[] hash = algorithm switch
