@@ -363,16 +363,24 @@ internal class SequenceTools
         => McpOutput.Truncate(ReportAnalyzer.Analyze(filePath, start, end, cds));
 
     [McpServerTool]
-    [Description("验证基因突变是否为真正的编码区突变、翻译影响类型。可用于辨别非编码区突变被错误标注为编码突变的案例。")]
+    [Description("验证基因突变是否为真正的编码区突变、翻译影响类型。支持两种模式：1) --position/--referenceBase/--alternateBase 直接指定碱基变化；2) --gene/--protein 通过蛋白变化名自动解析（如 TP53 R175H）。")]
     public string ValidateMutation(
-        [Description("基因组 FASTA 文件路径")] string filePath,
-        [Description("突变位置（1-based 基因组坐标）")] int position,
-        [Description("参考碱基")] string referenceBase,
-        [Description("替代碱基")] string alternateBase,
+        [Description("基因组/转录本 FASTA 文件路径")] string filePath,
+        [Description("突变位置（1-based），与 referenceBase+alternateBase 配合使用")] int position = 0,
+        [Description("参考碱基")] string? referenceBase = null,
+        [Description("替代碱基")] string? alternateBase = null,
+        [Description("基因符号（如 TP53），与 proteinChange 配合使用")] string? gene = null,
+        [Description("蛋白变化（如 R175H, G12V），与 gene 配合使用")] string? proteinChange = null,
         [Description("自动检测编码区")] bool cds = false,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
         [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(MutationAnalyzer.Analyze(filePath, [position], [referenceBase[0]], [alternateBase[0]], start, end, cds));
+    {
+        if (gene is not null && proteinChange is not null)
+            return McpOutput.Truncate(MutationAnalyzer.AnalyzeByProtein(filePath, gene, proteinChange, start, end, cds));
+        if (position > 0 && referenceBase is not null && alternateBase is not null)
+            return McpOutput.Truncate(MutationAnalyzer.Analyze(filePath, [position], [referenceBase[0]], [alternateBase[0]], start, end, cds));
+        return "需要提供 (--position + --referenceBase + --alternateBase) 或 (--gene + --proteinChange)。";
+    }
 
     // ── Helpers ──
 

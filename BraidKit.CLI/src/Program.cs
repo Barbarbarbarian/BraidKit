@@ -705,14 +705,18 @@ rootCmd.Subcommands.Add(rptCmd);
 
 // --- validate-mutation ---
 var mutCmd = new Command("validate-mutation", "Validate mutation coding status and translation impact");
-var mutFileArg = new Argument<string>("file") { Description = "Genome FASTA file" };
+var mutFileArg = new Argument<string>("file") { Description = "FASTA file (genome, transcript, or CDS)" };
 var mutPosOpt = new Option<int>("--pos", "-p") { Description = "Mutation position (1-based)" };
 var mutRefOpt = new Option<string>("--ref", "-r") { Description = "Reference base" };
 var mutAltOpt = new Option<string>("--alt", "-a") { Description = "Alternate base" };
+var mutGeneOpt = new Option<string>("--gene", "-g") { Description = "Gene symbol (e.g. TP53) — requires --protein" };
+var mutProteinOpt = new Option<string>("--protein", "-x") { Description = "Protein change (e.g. R175H) — requires --gene" };
 mutCmd.Arguments.Add(mutFileArg);
 mutCmd.Options.Add(mutPosOpt);
 mutCmd.Options.Add(mutRefOpt);
 mutCmd.Options.Add(mutAltOpt);
+mutCmd.Options.Add(mutGeneOpt);
+mutCmd.Options.Add(mutProteinOpt);
 mutCmd.Options.Add(regionStartOpt);
 mutCmd.Options.Add(regionEndOpt);
 mutCmd.Options.Add(cdsOpt);
@@ -720,12 +724,29 @@ mutCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(mutFileArg)!;
     var pos = parseResult.GetValue(mutPosOpt);
-    var r = parseResult.GetValue(mutRefOpt)!;
-    var a = parseResult.GetValue(mutAltOpt)!;
+    var r = parseResult.GetValue(mutRefOpt);
+    var a = parseResult.GetValue(mutAltOpt);
+    var gene = parseResult.GetValue(mutGeneOpt);
+    var protein = parseResult.GetValue(mutProteinOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
     var cds = parseResult.GetValue(cdsOpt);
-    Console.WriteLine(MutationAnalyzer.Analyze(file, [pos], [r[0]], [a[0]], start, end, cds));
+
+    if (gene is not null && protein is not null)
+    {
+        Console.WriteLine(MutationAnalyzer.AnalyzeByProtein(file, gene, protein, start, end, cds));
+    }
+    else if (pos > 0 && r is not null && a is not null)
+    {
+        Console.WriteLine(MutationAnalyzer.Analyze(file, [pos], [r[0]], [a[0]], start, end, cds));
+    }
+    else
+    {
+        Console.Error.WriteLine("Usage:");
+        Console.Error.WriteLine("  --pos <n> --ref <base> --alt <base>   Manual SNV coordinates");
+        Console.Error.WriteLine("  --gene <symbol> --protein <change>    Protein change (e.g. --gene TP53 --protein R175H)");
+        Console.Error.WriteLine("  Both modes require --cds");
+    }
 });
 rootCmd.Subcommands.Add(mutCmd);
 

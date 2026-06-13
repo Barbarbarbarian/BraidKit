@@ -7,173 +7,128 @@ namespace BraidKit.Core.Analysis;
 
 public static class MutationAnalyzer
 {
-    public static string Analyze(string filePath, int[] positions, char[] refs, char[] alts, int start = 0, int end = 0, bool cds = false)
+    public static string Analyze(string filePath, int[] positions, char[] refs, char[] alts,
+        int start = 0, int end = 0, bool cds = false)
     {
         var err = ErrorResult.ValidateFile(filePath);
         if (err is not null) return err;
 
         try
         {
-            // Read the full genome first (always use genome coordinates)
             var records = SequenceReader.ReadRegion(filePath, start, end).ToList();
             if (records.Count == 0) return "Error: No sequences found.";
 
             var sb = new StringBuilder();
             sb.AppendLine("# Mutation Validation Report");
-            sb.AppendLine($"  Genome: {Path.GetFileName(filePath)}");
+            sb.AppendLine($"  File: {Path.GetFileName(filePath)}");
             sb.AppendLine($"  Mutations: {positions.Length}");
-            sb.AppendLine($"  CDS auto-detect: {(cds ? "enabled" : "no")}");
+            sb.AppendLine($"  CDS: {(cds ? "enabled" : "no")}");
             sb.AppendLine(new string('-', 60));
             sb.AppendLine();
 
+            RunValidation(sb, records, positions, refs, alts, start > 0 ? start : 1, cds);
+            return sb.ToString();
+        }
+        catch (Exception ex)
+        {
+            return ErrorResult.FromException(ex);
+        }
+    }
+
+    public static string AnalyzeByProtein(string filePath, string gene, string protein,
+        int start = 0, int end = 0, bool cds = false)
+    {
+        var err = ErrorResult.ValidateFile(filePath);
+        if (err is not null) return err;
+
+        try
+        {
+            var records = SequenceReader.ReadRegion(filePath, start, end).ToList();
+            if (records.Count == 0) return "Error: No sequences found.";
+
+            var sb = new StringBuilder();
+            sb.AppendLine("# Mutation Validation Report (by protein change)");
+            sb.AppendLine($"  File: {Path.GetFileName(filePath)}");
+            sb.AppendLine($"  Query: {gene} {protein}");
+            sb.AppendLine($"  CDS: {(cds ? "enabled" : "no")}");
+            sb.AppendLine(new string('-', 60));
+            sb.AppendLine();
+
+            if (!cds)
+            {
+                sb.AppendLine("  Error: --cds is required to resolve protein changes.");
+                sb.AppendLine("  Usage: validate-mutation transcript.fasta --gene TP53 --protein R175H --cds");
+                return sb.ToString();
+            }
+
             foreach (var record in records)
             {
-                var header = record.Header ?? "seq";
-                var genome = record.Sequence;
-
                 if (record.Type is not (SequenceType.DNA or SequenceType.RNA))
                 {
-                    sb.AppendLine($"  [{header}] Error: not a DNA/RNA sequence\n");
+                    sb.AppendLine($"  [{record.Header}] Error: not a DNA/RNA sequence\n");
                     continue;
                 }
 
+                var genome = record.Sequence;
                 var regionStart = start > 0 ? start : 1;
-                sb.AppendLine($"  Target: {header}");
-                sb.AppendLine($"  Length: {genome.Length:N0} bp (genome coordinates)");
 
-                // Detect CDS if requested (on the full genome, not the trimmed region)
-                (int cdsStart, int cdsEnd, int cdsFrame)? cdsResult = null;
-                if (cds)
+                var cdsResult = SequenceReader.DetectCds(genome);
+                if (cdsResult is null)
                 {
-                    cdsResult = SequenceReader.DetectCds(genome);
-                    if (cdsResult is not null)
-                    {
-                        var (cs, ce, cf) = cdsResult.Value;
-                        sb.AppendLine($"  CDS: frame +{cf + 1}, nt {cs + regionStart}-{ce + regionStart - 1} ({ce - cs + 1}bp, {(ce - cs + 1) / 3}aa)");
-                    }
-                    else
-                    {
-                        sb.AppendLine($"  CDS: none (no ORF >= 300bp)");
-                    }
+                    sb.AppendLine($"  No CDS found (ORF >= 300bp). Cannot resolve protein change.\n");
+                    continue;
                 }
 
+                var (cdsStart, cdsEnd, cdsFrame) = cdsResult.Value;
+                var absCdsStart = cdsStart + regionStart;
+
+                // Parse "R175H" or "G12V"
+                if (!TryParseProtein(protein, out var refAa, out var codonNum, out var altAa))
+                {
+                    sb.AppendLine($"  Error: invalid protein change '{protein}'. Use format like R175H, G12V\n");
+                    continue;
+                }
+
+                // Translate CDS to protein
+                var cdsBases = genome.AsSpan(cdsStart, cdsEnd - cdsStart + 1);
+                var protSeq = TranslationTable.Translate(cdsBases);
+
+                if (codonNum < 1 || codonNum > protSeq.Length)
+                {
+                    sb.AppendLine($"  Error: codon {codonNum} out of range (1-{protSeq.Length})\n");
+                    continue;
+                }
+
+                var actualAa = protSeq[codonNum - 1];
+                if (actualAa != refAa)
+                {
+                    var actualChar = actualAa < 23 ? AminoAcidHelper.GetChar(actualAa) : '?';
+                    sb.AppendLine($"  Warning: expected {AminoAcidHelper.GetChar(refAa)} at codon {codonNum}, found {actualChar}");
+                }
+
+                // Get the codon from genome
+                var codonStart = cdsStart + (codonNum - 1) * 3;
+                var codon = new byte[] { genome[codonStart], genome[codonStart + 1], genome[codonStart + 2] };
+
+                // Find single-base change(s) that produce the target AA
+                var changes = FindChanges(codon, altAa);
+                if (changes.Count == 0)
+                {
+                    var c = AminoAcidHelper.GetChar;
+                    sb.AppendLine($"  Error: no single-base change converts {c(refAa)}{codonNum}{c(altAa)} (requires multiple changes)\n");
+                    continue;
+                }
+
+                // For now, take the first SNV
+                var (posInCodon, refByte, altByte) = changes[0];
+                var genomePos = codonStart + regionStart + posInCodon;
+                var refChar = NucleotideHelper.GetChar(refByte);
+                var altChar = NucleotideHelper.GetChar(altByte);
+
+                sb.AppendLine($"  Resolved: {gene} {protein} → nt {genomePos} {refChar}>{altChar}");
                 sb.AppendLine();
 
-                for (int m = 0; m < positions.Length; m++)
-                {
-                    var pos = positions[m]; // 1-based genome coordinate
-                    var r = char.ToUpperInvariant(refs[m]);
-                    var a = char.ToUpperInvariant(alts[m]);
-
-                    // Convert genome coordinate to array index
-                    var genomeIdx = pos - regionStart;
-
-                    sb.AppendLine($"  Mutation #{m + 1}: nt {pos:N0}  {r} → {a}");
-
-                    // Validate position
-                    if (genomeIdx < 0 || genomeIdx >= genome.Length)
-                    {
-                        sb.AppendLine($"  Status: ERROR — position {pos} out of range ({regionStart}-{regionStart + genome.Length - 1})");
-                        sb.AppendLine();
-                        continue;
-                    }
-
-                    // Check if mutation falls within CDS (using genome coordinates)
-                    if (cdsResult is not null)
-                    {
-                        var (cs, ce, cf) = cdsResult.Value;
-                        // Adjust CDS coordinates to genome coordinates (1-based)
-                        var absCdsStart = cs + regionStart;
-                        var absCdsEnd = ce + regionStart;
-
-                        if (pos < absCdsStart || pos > absCdsEnd)
-                        {
-                            sb.AppendLine($"  Status: NONCODING — outside CDS ({absCdsStart}-{absCdsEnd})");
-                            sb.AppendLine();
-                            continue;
-                        }
-
-                        // Position within CDS (0-based, from CDS start)
-                        var cdsPos = pos - absCdsStart;
-                        // Reading frame within CDS
-                        var readingFrameStart = cs + cf;
-                        // Distance from reading frame start
-                        var relativePos = cdsPos;
-                        var codonIndex = relativePos / 3;
-                        var residueInCodon = relativePos % 3;
-                        var codonStartInGenome = readingFrameStart + codonIndex * 3;
-
-                        if (codonStartInGenome + 2 >= genome.Length)
-                        {
-                            sb.AppendLine($"  Status: ERROR — codon extends beyond genome");
-                            sb.AppendLine();
-                            continue;
-                        }
-
-                        // Get the original codon
-                        var codon = new byte[3];
-                        codon[0] = genome[codonStartInGenome];
-                        codon[1] = genome[codonStartInGenome + 1];
-                        codon[2] = genome[codonStartInGenome + 2];
-
-                        var originalAa = TranslationTable.TranslateCodon(codon);
-                        var originalAaChar = originalAa < 23 ? AminoAcidHelper.GetChar(originalAa) : '?';
-
-                        // Build the mutated codon
-                        var mutatedCodon = new byte[3];
-                        Array.Copy(codon, mutatedCodon, 3);
-
-                        var refByte = NucleotideHelper.FromChar(r);
-                        var altByte = NucleotideHelper.FromChar(a);
-
-                        if (refByte == byte.MaxValue)
-                        {
-                            sb.AppendLine($"  Status: ERROR — invalid reference base '{r}'");
-                            sb.AppendLine();
-                            continue;
-                        }
-                        if (altByte == byte.MaxValue)
-                        {
-                            sb.AppendLine($"  Status: ERROR — invalid alternate base '{a}'");
-                            sb.AppendLine();
-                            continue;
-                        }
-
-                        if (genome[genomeIdx] != refByte)
-                        {
-                            var actualBase = NucleotideHelper.GetChar(genome[genomeIdx]);
-                            sb.AppendLine($"  Status: WARNING — genome has '{actualBase}' at position {pos}, not '{r}'");
-                        }
-
-                        mutatedCodon[residueInCodon] = altByte;
-                        var mutatedAa = TranslationTable.TranslateCodon(mutatedCodon);
-                        var mutatedAaChar = mutatedAa < 23 ? AminoAcidHelper.GetChar(mutatedAa) : '?';
-
-                        var mutType = ClassifyMutation(originalAa, mutatedAa, r, a);
-
-                        var codonStr = NucleotideHelper.ToString(codon, record.Type);
-                        var mutCodonStr = NucleotideHelper.ToString(mutatedCodon, record.Type);
-                        var aaName = originalAa < 23 ? GetAaAbbreviation(originalAa) : "???";
-                        var mutAaName = mutatedAa < 23 ? GetAaAbbreviation(mutatedAa) : "???";
-
-                        var aaPos = codonIndex + 1;
-
-                        sb.AppendLine($"  CDS: frame +{cf + 1}");
-                        sb.AppendLine($"  Codon #{aaPos} (nt {codonStartInGenome + regionStart}-{codonStartInGenome + regionStart + 2})");
-                        sb.AppendLine($"  Position in codon: base {residueInCodon + 1} of 3");
-                        sb.AppendLine($"  Original: {codonStr} → {originalAaChar} ({aaName})");
-                        sb.AppendLine($"  Mutated:  {mutCodonStr} → {mutatedAaChar} ({mutAaName})");
-                        sb.AppendLine($"  Status: {mutType}");
-                    }
-                    else
-                    {
-                        var baseChar = NucleotideHelper.GetChar(genome[genomeIdx]);
-                        sb.AppendLine($"  Base: {baseChar}");
-                        sb.AppendLine($"  Status: NO_CDS — no coding region reference available");
-                    }
-
-                    sb.AppendLine();
-                }
+                RunValidation(sb, [record], [genomePos], [refChar], [altChar], regionStart, true);
             }
 
             return sb.ToString();
@@ -184,32 +139,188 @@ public static class MutationAnalyzer
         }
     }
 
-    private static string ClassifyMutation(byte originalAa, byte mutatedAa, char refBase, char altBase)
+    // ── Shared validation engine ──
+
+    private static void RunValidation(StringBuilder sb, List<SequenceRecord> records,
+        int[] positions, char[] refs, char[] alts, int regionStart, bool cds)
+    {
+        foreach (var record in records)
+        {
+            var genome = record.Sequence;
+            var header = record.Header ?? "seq";
+
+            sb.AppendLine($"  Transcript: {header}");
+            sb.AppendLine($"  Length: {genome.Length:N0} bp (region start: {regionStart})");
+
+            (int cs, int ce, int cf)? cdsResult = null;
+            if (cds)
+            {
+                cdsResult = SequenceReader.DetectCds(genome);
+                if (cdsResult is not null)
+                {
+                    var (cs, ce, cf) = cdsResult.Value;
+                    sb.AppendLine($"  CDS: frame +{cf + 1}, nt {cs + regionStart}-{ce + regionStart - 1} ({(ce - cs + 1)}bp, {(ce - cs + 1) / 3}aa)");
+                }
+                else
+                {
+                    sb.AppendLine($"  CDS: none");
+                }
+            }
+
+            sb.AppendLine();
+
+            for (int m = 0; m < positions.Length; m++)
+            {
+                var pos = positions[m];
+                var r = refs[m];
+                var a = alts[m];
+
+                var genomeIdx = pos - regionStart;
+                sb.AppendLine($"  Mutation #{m + 1}: nt {pos:N0}  {r} → {a}");
+
+                if (genomeIdx < 0 || genomeIdx >= genome.Length)
+                {
+                    sb.AppendLine($"  Status: ERROR — position {pos} out of range ({regionStart}-{regionStart + genome.Length - 1})");
+                    sb.AppendLine();
+                    continue;
+                }
+
+                if (cdsResult is null)
+                {
+                    var baseChar = NucleotideHelper.GetChar(genome[genomeIdx]);
+                    sb.AppendLine($"  Base: {baseChar}");
+                    sb.AppendLine($"  Status: NO_CDS");
+                    sb.AppendLine();
+                    continue;
+                }
+
+                var (cs, ce, cf) = cdsResult.Value;
+                var absCdsStart = cs + regionStart;
+
+                if (pos < absCdsStart || pos > ce + regionStart)
+                {
+                    sb.AppendLine($"  Status: NONCODING — outside CDS ({absCdsStart}-{ce + regionStart})");
+                    sb.AppendLine();
+                    continue;
+                }
+
+                var cdsPos = pos - absCdsStart;
+                var codonIndex = cdsPos / 3;
+                var residueInCodon = cdsPos % 3;
+                var codonStartInGenome = cs + codonIndex * 3;
+
+                if (codonStartInGenome + 2 >= genome.Length)
+                {
+                    sb.AppendLine($"  Status: ERROR — codon out of bounds");
+                    sb.AppendLine();
+                    continue;
+                }
+
+                var codon = new byte[] { genome[codonStartInGenome], genome[codonStartInGenome + 1], genome[codonStartInGenome + 2] };
+                var originalAa = TranslationTable.TranslateCodon(codon);
+                var originalAaChar = originalAa < 23 ? AminoAcidHelper.GetChar(originalAa) : '?';
+
+                var mutatedCodon = new byte[3];
+                Array.Copy(codon, mutatedCodon, 3);
+
+                var refByte = NucleotideHelper.FromChar(r);
+                var altByte = NucleotideHelper.FromChar(a);
+                if (refByte == byte.MaxValue || altByte == byte.MaxValue)
+                {
+                    sb.AppendLine($"  Status: ERROR — invalid base '{r}' or '{a}'");
+                    sb.AppendLine();
+                    continue;
+                }
+
+                if (genome[genomeIdx] != refByte)
+                {
+                    var actual = NucleotideHelper.GetChar(genome[genomeIdx]);
+                    sb.AppendLine($"  Status: WARNING — genome has '{actual}' at position {pos}, not '{r}'");
+                }
+
+                mutatedCodon[residueInCodon] = altByte;
+                var mutatedAa = TranslationTable.TranslateCodon(mutatedCodon);
+                var mutatedAaChar = mutatedAa < 23 ? AminoAcidHelper.GetChar(mutatedAa) : '?';
+
+                var mutType = Classify(originalAa, mutatedAa);
+                var codonStr = NucleotideHelper.ToString(codon, record.Type);
+                var mutCodonStr = NucleotideHelper.ToString(mutatedCodon, record.Type);
+
+                var aaPos = codonIndex + 1;
+                sb.AppendLine($"  CDS: frame +{cf + 1}");
+                sb.AppendLine($"  Codon #{aaPos} (nt {codonStartInGenome + regionStart}-{codonStartInGenome + regionStart + 2})");
+                sb.AppendLine($"  Position in codon: base {residueInCodon + 1}/3");
+                sb.AppendLine($"  Original: {codonStr} → {originalAaChar} ({Abbrev(originalAa)})");
+                sb.AppendLine($"  Mutated:  {mutCodonStr} → {mutatedAaChar} ({Abbrev(mutatedAa)})");
+                sb.AppendLine($"  Status: {mutType}");
+                sb.AppendLine();
+            }
+        }
+    }
+
+    // ── Protein change helpers ──
+
+    private static bool TryParseProtein(string s, out byte refAa, out int codonNum, out byte altAa)
+    {
+        refAa = 0; codonNum = 0; altAa = 0;
+        if (string.IsNullOrEmpty(s) || s.Length < 3) return false;
+
+        refAa = AminoAcidHelper.FromChar(s[0]);
+        if (refAa == byte.MaxValue) return false;
+
+        int numEnd = 1;
+        while (numEnd < s.Length && char.IsDigit(s[numEnd])) numEnd++;
+        if (numEnd == 1) return false;
+        if (!int.TryParse(s.AsSpan(1, numEnd - 1), out codonNum)) return false;
+
+        var altChar = s[numEnd];
+        if (altChar == '=') { altAa = refAa; return true; }
+        altAa = AminoAcidHelper.FromChar(altChar);
+        return altAa != byte.MaxValue;
+    }
+
+    private static List<(int posInCodon, byte refBase, byte altBase)> FindChanges(byte[] codon, byte targetAa)
+    {
+        var bases = new byte[] { 0, 1, 2, 3 };
+        var results = new List<(int, byte, byte)>();
+
+        for (int p = 0; p < 3; p++)
+        {
+            var original = codon[p];
+            foreach (var alt in bases)
+            {
+                if (alt == original) continue;
+                var test = new byte[] { codon[0], codon[1], codon[2] };
+                test[p] = alt;
+                if (TranslationTable.TranslateCodon(test) == targetAa)
+                    results.Add((p, original, alt));
+            }
+        }
+
+        return results;
+    }
+
+    private static string Classify(byte originalAa, byte mutatedAa)
     {
         if (originalAa == mutatedAa) return "SYNONYMOUS (silent)";
         if (mutatedAa == (byte)AminoAcid.Stop) return "NONSENSE (premature stop)";
         if (originalAa == (byte)AminoAcid.Stop) return "READTHROUGH (stop lost)";
-        // Simple indel detection: if ref or alt length differs (doesn't apply for SNV)
-        // For single base changes, it's missense if different aa
         return "MISSENSE";
     }
 
-    private static string GetAaAbbreviation(byte aa)
+    private static string Abbrev(byte aa) => aa switch
     {
-        return aa switch
-        {
-            (byte)AminoAcid.Ala => "Ala", (byte)AminoAcid.Arg => "Arg",
-            (byte)AminoAcid.Asn => "Asn", (byte)AminoAcid.Asp => "Asp",
-            (byte)AminoAcid.Cys => "Cys", (byte)AminoAcid.Gln => "Gln",
-            (byte)AminoAcid.Glu => "Glu", (byte)AminoAcid.Gly => "Gly",
-            (byte)AminoAcid.His => "His", (byte)AminoAcid.Ile => "Ile",
-            (byte)AminoAcid.Leu => "Leu", (byte)AminoAcid.Lys => "Lys",
-            (byte)AminoAcid.Met => "Met", (byte)AminoAcid.Phe => "Phe",
-            (byte)AminoAcid.Pro => "Pro", (byte)AminoAcid.Ser => "Ser",
-            (byte)AminoAcid.Thr => "Thr", (byte)AminoAcid.Trp => "Trp",
-            (byte)AminoAcid.Tyr => "Tyr", (byte)AminoAcid.Val => "Val",
-            (byte)AminoAcid.Stop => "Stop", (byte)AminoAcid.Gap => "Gap",
-            _ => "X"
-        };
-    }
+        (byte)AminoAcid.Ala => "Ala", (byte)AminoAcid.Arg => "Arg",
+        (byte)AminoAcid.Asn => "Asn", (byte)AminoAcid.Asp => "Asp",
+        (byte)AminoAcid.Cys => "Cys", (byte)AminoAcid.Gln => "Gln",
+        (byte)AminoAcid.Glu => "Glu", (byte)AminoAcid.Gly => "Gly",
+        (byte)AminoAcid.His => "His", (byte)AminoAcid.Ile => "Ile",
+        (byte)AminoAcid.Leu => "Leu", (byte)AminoAcid.Lys => "Lys",
+        (byte)AminoAcid.Met => "Met", (byte)AminoAcid.Phe => "Phe",
+        (byte)AminoAcid.Pro => "Pro", (byte)AminoAcid.Ser => "Ser",
+        (byte)AminoAcid.Thr => "Thr", (byte)AminoAcid.Trp => "Trp",
+        (byte)AminoAcid.Tyr => "Tyr", (byte)AminoAcid.Val => "Val",
+        (byte)AminoAcid.Stop => "Stop", (byte)AminoAcid.Gap => "Gap",
+        _ => "X"
+    };
 }
