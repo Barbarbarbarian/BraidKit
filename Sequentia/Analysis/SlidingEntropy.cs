@@ -39,7 +39,7 @@ public static class SlidingEntropy
     public static (long offset, double entropy)[] ComputeAuto<T>(
         ReadOnlySpan<T> data, int windowSize)
         where T : IEquatable<T>
-        => Compute(data, windowSize, windowSize / 4);
+        => Compute(data, windowSize, Math.Max(1, windowSize / 4));
 
     private static Func<ReadOnlySpan<T>, double> GetDefaultCalculator<T>() where T : IEquatable<T>
     {

@@ -12,6 +12,11 @@ public enum WaveletKind { Haar, Daubechies4 }
 /// Splits a signal into approximation (low-frequency, smoothed) and
 /// detail (high-frequency, sharp transitions) coefficients.
 /// The input length must be even.
+///
+/// Boundary handling: Haar is energy-preserving at the boundary. Daubechies-4 uses a
+/// <b>circular</b> boundary — the last coefficients wrap samples from the signal start into
+/// the end. For non-periodic finite signals this introduces boundary artifacts in the final
+/// few coefficients; treat them as less reliable or pad/extend the signal if that matters.
 /// </summary>
 public static class WaveletTransform
 {

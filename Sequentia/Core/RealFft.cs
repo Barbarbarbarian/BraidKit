@@ -54,6 +54,14 @@ public static class RealFft
         var halfLen = spectrum.Length - 1;
         var padded = halfLen * 2;
 
+        // Forward only ever emits spectra of length 2^k+1 (padded == 2^k), but Inverse is
+        // public — reject anything that isn't a power of two, since the radix-2 bit-reversal
+        // and butterfly only work on powers of two.
+        if ((padded & (padded - 1)) != 0)
+            throw new ArgumentException(
+                $"Inverse requires a half-complex spectrum of length 2^k+1 (got {spectrum.Length}).",
+                nameof(spectrum));
+
         // Convert to SoA
         var re = new double[padded];
         var im = new double[padded];
@@ -353,6 +361,10 @@ public static class RealFft
 
     private static int NextPowerOfTwo(int n)
     {
+        // 2^30 is the largest power of two that fits in a positive int (2^31 overflows).
+        // Inputs above that cannot be FFT'd in this implementation.
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(n, 1 << 30,
+            "FFT input exceeds the maximum supported size (2^30 elements).");
         var p = 1;
         while (p < n) p <<= 1;
         return p;

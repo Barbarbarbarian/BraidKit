@@ -32,14 +32,14 @@ public static class SpectralEntropyAnalysis
     private static double[] Quantize<T>(ReadOnlySpan<T> data, Func<T, double>? quantizer)
         where T : IEquatable<T>
     {
-        var q = quantizer ?? (x => x is byte b ? b : x!.GetHashCode());
+        var q = quantizer ?? (x => Quantizer.Default(x));
         var signal = new double[data.Length];
         for (var i = 0; i < data.Length; i++) signal[i] = q(data[i]);
         return signal;
     }
 
     private static Func<T, double> GetQuantizer<T>() where T : IEquatable<T>
-        => x => x is byte b ? b : x!.GetHashCode();
+        => x => Quantizer.Default(x);
 }
 
 public static class OneOverF

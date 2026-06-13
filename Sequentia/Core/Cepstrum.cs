@@ -80,6 +80,7 @@ public static class Cepstrum
         double threshold = 2.0,
         int minLag = 1)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(minLag, 0);
         if (cepstrum.Length < 3) return [];
 
         // Compute mean amplitude

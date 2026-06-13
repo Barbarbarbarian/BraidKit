@@ -61,20 +61,27 @@ public static class SuffixArray
         int[]? positionsArr = null;
         try
         {
-            // Initial grouping: collect unique elements, sort, assign ranks in sorted order
-            var uniques = new HashSet<T>(n);
-            for (var i = 0; i < n; i++) uniques.Add(data[i]);
-            var sorted = new List<T>(uniques);
+            // Initial grouping: assign each distinct element (by Equals) a rank. When T
+            // implements IComparable<T> the ranks follow the natural order; otherwise ranks
+            // follow first-occurrence order (there is no defined element order to honor, so
+            // any consistent total order yields a valid suffix array).
+            var elementRanks = new Dictionary<T, int>(n);
             if (typeof(IComparable<T>).IsAssignableFrom(typeof(T)))
+            {
+                var uniques = new HashSet<T>(n);
+                for (var i = 0; i < n; i++) uniques.Add(data[i]);
+                var sorted = new List<T>(uniques);
                 sorted.Sort();
+                for (var i = 0; i < sorted.Count; i++)
+                    elementRanks[sorted[i]] = i;
+            }
             else
-                sorted.Sort((a, b) => StringComparer.Ordinal.Compare(
-                    a?.ToString(), b?.ToString()));
-            var elementRanks = new Dictionary<T, int>(sorted.Count);
-            for (var i = 0; i < sorted.Count; i++)
-                elementRanks[sorted[i]] = i;
+            {
+                for (var i = 0; i < n; i++)
+                    elementRanks.TryAdd(data[i], elementRanks.Count);
+            }
 
-            var maxRank = sorted.Count - 1;
+            var maxRank = elementRanks.Count - 1;
 
             for (var i = 0; i < n; i++)
                 rank[i] = elementRanks[data[i]];

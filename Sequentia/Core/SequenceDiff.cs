@@ -11,6 +11,8 @@ public static class SequenceDiff
 {
     /// <summary>
     /// Find positions where two spans differ, grouped into contiguous ranges.
+    /// Only the common prefix (min length) is compared; if the spans differ in length,
+    /// the trailing bytes of the longer span are reported as a single trailing range.
     /// </summary>
     public static List<DiffRange> FindDifferences<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b)
         where T : IEquatable<T>
@@ -22,12 +24,15 @@ public static class SequenceDiff
             if (!a[i].Equals(b[i]))
                 diffs.Add(i);
         }
-        return GroupDiffs(diffs);
+        var groups = GroupDiffs(diffs);
+        AppendLengthTail(groups, a.Length, b.Length);
+        return groups;
     }
 
     /// <summary>
     /// Find byte-level differences between two spans using SIMD acceleration.
-    /// Compares 32 bytes at a time with Vector&lt;byte&gt;.
+    /// Compares 32 bytes at a time with Vector&lt;byte&gt;. If the spans differ in length,
+    /// the trailing bytes of the longer span are reported as a single trailing range.
     /// </summary>
     public static List<DiffRange> FindDifferences(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b)
     {
@@ -59,7 +64,16 @@ public static class SequenceDiff
                 diffs.Add(i);
         }
 
-        return GroupDiffs(diffs);
+        var groups = GroupDiffs(diffs);
+        AppendLengthTail(groups, a.Length, b.Length);
+        return groups;
+    }
+
+    /// <summary>When the spans differ in length, append a range for the trailing bytes.</summary>
+    private static void AppendLengthTail(List<DiffRange> groups, int aLen, int bLen)
+    {
+        if (aLen == bLen) return;
+        groups.Add(new DiffRange(Math.Min(aLen, bLen), Math.Max(aLen, bLen) - 1));
     }
 
     private static List<DiffRange> GroupDiffs(List<long> diffs)

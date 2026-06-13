@@ -30,7 +30,7 @@ public static class DeltaAnalysis
         {
             var prev = ReadElement(data, (i - 1) * elementSize, elementSize);
             var cur = ReadElement(data, i * elementSize, elementSize);
-            deltas.Add(Math.Abs(cur - prev));
+            deltas.Add(AbsDiff(cur, prev));
         }
 
         var mean = deltas.Average();
@@ -62,5 +62,13 @@ public static class DeltaAnalysis
         for (var i = 0; i < elementSize; i++)
             value = (value << 8) | data[offset + i];
         return value;
+    }
+
+    // Absolute difference that does not throw on long.MinValue (Math.Abs(long.MinValue)
+    // raises OverflowException because |MinValue| is not representable as long).
+    private static long AbsDiff(long a, long b)
+    {
+        var d = a - b;
+        return d == long.MinValue ? long.MaxValue : Math.Abs(d);
     }
 }

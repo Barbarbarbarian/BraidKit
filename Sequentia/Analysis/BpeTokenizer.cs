@@ -14,19 +14,20 @@ public static class BpeTokenizer
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(vocabSize, 2);
 
-        // Phase 1: Build initial vocabulary
+        // Phase 1: Build initial vocabulary (keyed by the actual symbol, not its hash,
+        // so distinct symbols with colliding hash codes stay distinct token IDs)
         var vocab = new List<T[]>();
-        var symbolToId = new Dictionary<int, int>();
+        var symbolToId = new Dictionary<T, int>();
         var ids = new List<int>();
 
         for (var i = 0; i < data.Length; i++)
         {
-            var hash = data[i]!.GetHashCode();
-            if (!symbolToId.TryGetValue(hash, out var id))
+            var sym = data[i];
+            if (!symbolToId.TryGetValue(sym!, out var id))
             {
                 id = vocab.Count;
-                vocab.Add([data[i]]);
-                symbolToId[hash] = id;
+                vocab.Add([sym]);
+                symbolToId[sym!] = id;
             }
             ids.Add(id);
         }

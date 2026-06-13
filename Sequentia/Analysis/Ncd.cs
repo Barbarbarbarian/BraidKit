@@ -7,8 +7,15 @@ namespace Sequentia.Analysis;
 /// <summary>
 /// Normalized Compression Distance (NCD) — a universal, training-free
 /// similarity metric based on the normalized information distance.
-/// Uses BrotliStream for byte data (better small-data compression than gzip),
-/// LZ78 phrase count as generic fallback for non-byte types.
+///
+/// NCD depends on the compressor's cross-sequence match sensitivity: C(xy) must shrink
+/// relative to C(x)+C(y) when x and y share substrings. Raw DEFLATE (LZ77 + Huffman, no
+/// per-sequence context modeling) maximizes this sensitivity; context-modeled compressors
+/// like Brotli suppress cross-matches (measured ~1/5 the cross-saving of DEFLATE on
+/// diverged sequences) and saturate NCD near 1.0. DEFLATE is also near-symmetric, a
+/// property NCD's "normal compressor" assumption requires (LZ78 phrase counts are not).
+/// Uses raw <c>DeflateStream</c> (no framing) for byte data; LZ78 phrase count as the
+/// generic fallback for non-byte types (no byte representation available).
 /// </summary>
 public static class Ncd
 {
@@ -16,7 +23,7 @@ public static class Ncd
     /// Compute NCD between two sequences.
     /// NCD(x,y) = (C(xy) - min(C(x), C(y))) / max(C(x), C(y))
     /// Returns 0 for identical sequences, ~1 for unrelated, >1 for
-    /// sequences that are further apart than random (rare with Brotli).
+    /// sequences that are further apart than random.
     /// </summary>
     public static double Compute<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b)
         where T : IEquatable<T>
@@ -117,10 +124,10 @@ public static class Ncd
                 b.Length);
 
             using var output = new MemoryStream();
-            using (var br = new BrotliStream(output, CompressionLevel.Optimal, leaveOpen: true))
+            using (var ds = new DeflateStream(output, CompressionLevel.Optimal, leaveOpen: true))
             {
-                br.Write(bytesA);
-                br.Write(bytesB);
+                ds.Write(bytesA);
+                ds.Write(bytesB);
             }
             return output.Length;
         }
@@ -131,13 +138,13 @@ public static class Ncd
         return Core.LzTokenizer.Parse<T>(combined).PhraseCount;
     }
 
-    /// <summary>Compress byte data with BrotliStream and return the compressed size.</summary>
+    /// <summary>Compress byte data with raw DeflateStream (no framing) and return the compressed size.</summary>
     private static double CompressedSizeBytes(ReadOnlySpan<byte> data)
     {
         using var output = new MemoryStream();
-        using (var b = new BrotliStream(output, CompressionLevel.Optimal, leaveOpen: true))
+        using (var d = new DeflateStream(output, CompressionLevel.Optimal, leaveOpen: true))
         {
-            b.Write(data);
+            d.Write(data);
         }
         return output.Length;
     }

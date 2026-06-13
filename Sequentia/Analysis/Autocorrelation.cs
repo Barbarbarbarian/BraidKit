@@ -24,7 +24,7 @@ public static class Autocorrelation
         ArgumentOutOfRangeException.ThrowIfLessThan(maxLag, 1);
 
         var signal = new double[data.Length];
-        var q = quantizer ?? (x => x is byte b ? b : x!.GetHashCode());
+        var q = quantizer ?? (x => Quantizer.Default(x));
         for (var i = 0; i < data.Length; i++) signal[i] = q(data[i]);
 
         // Degenerate input (< 2 samples) makes RealFft.Inverse index into a zero-length
@@ -64,7 +64,9 @@ public static class Autocorrelation
         }
         var mean = sum / n;
         var variance = n > 1 ? (sumSq - sum * sum / n) / (n - 1) : 0;
-        var std = Math.Sqrt(variance);
+        // The one-pass formula can produce a tiny negative value due to floating-point
+        // cancellation on a near-constant signal; clamp before Sqrt to avoid NaN std.
+        var std = Math.Sqrt(Math.Max(0, variance));
 
         var peaks = new List<AutocorrPeak>();
         for (var i = 2; i < len - 1; i++)

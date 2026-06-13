@@ -9,9 +9,18 @@ public static class LcpArray
         where T : IEquatable<T>
     {
         var n = data.Length;
+        if (sa.Length != n)
+            throw new ArgumentException(
+                $"Suffix array length ({sa.Length}) must match data length ({n}).", nameof(sa));
         var lcp = new int[n];
         var inv = new int[n];
-        for (var i = 0; i < n; i++) inv[sa[i]] = i;
+        for (var i = 0; i < n; i++)
+        {
+            if ((uint)sa[i] >= (uint)n)
+                throw new ArgumentException(
+                    $"Suffix array entry sa[{i}]={sa[i]} is out of range [0,{n}).", nameof(sa));
+            inv[sa[i]] = i;
+        }
 
         var h = 0;
         for (var i = 0; i < n; i++)

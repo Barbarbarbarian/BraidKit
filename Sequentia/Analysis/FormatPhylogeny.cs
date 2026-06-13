@@ -76,8 +76,11 @@ public static class FormatPhylogeny
             // edge from the child up to this new node = h − child's own height. The new node's
             // own BranchLength (edge to its parent) is assigned when it is itself merged.
             var h = minDist / 2;
-            nodes[minI].BranchLength = h - nodes[minI].Height;
-            nodes[minJ].BranchLength = h - nodes[minJ].Height;
+            // UPGMA assumes ultrametric distances; a non-ultrametric matrix can make h < child
+            // height (a later merge lower than an earlier one). Clamp to 0 so Newick never
+            // carries a negative (malformed) branch length.
+            nodes[minI].BranchLength = Math.Max(0, h - nodes[minI].Height);
+            nodes[minJ].BranchLength = Math.Max(0, h - nodes[minJ].Height);
             var newNode = new PhylogenyNode
             {
                 Children = [nodes[minI], nodes[minJ]],
@@ -117,11 +120,19 @@ public static class FormatPhylogeny
     /// </summary>
     public static string ToNewick(PhylogenyNode root)
     {
+        // The root has no parent, so it carries no branch length — emit children only.
         if (root.IsLeaf)
-            return $"{EscapeLabel(root.Label)}:{root.BranchLength:F6}";
+            return $"{EscapeLabel(root.Label)};";
+        var children = string.Join(",", root.Children.Select(ToNewickChild));
+        return $"({children});";
+    }
 
-        var children = string.Join(",", root.Children.Select(ToNewick));
-        return $"({children}):{root.BranchLength:F6}";
+    private static string ToNewickChild(PhylogenyNode node)
+    {
+        if (node.IsLeaf)
+            return $"{EscapeLabel(node.Label)}:{node.BranchLength:F6}";
+        var children = string.Join(",", node.Children.Select(ToNewickChild));
+        return $"({children}):{node.BranchLength:F6}";
     }
 
     private static string EscapeLabel(string? label)

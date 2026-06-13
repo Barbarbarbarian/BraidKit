@@ -45,7 +45,7 @@ public static class EditDistance
                         prev[j - 1] + cost);
                     if (curr[j] < rowMin) rowMin = curr[j];
                 }
-                if (rowMin > maxDist) return maxDist + 1;
+                if (rowMin > maxDist) return maxDist == int.MaxValue ? int.MaxValue : maxDist + 1;
                 var tmp = prev; prev = curr; curr = tmp;
             }
             return prev[m];
