@@ -134,14 +134,25 @@ public static class PmiCalculator
             WindowSize = windowSize
         };
 
-        var totalSingles = (double)singles.Values.Sum();
+        // Derive marginals from the co-occurrence matrix so joint and marginal
+        // probabilities share one sample space (totalPairs). Previously pAb was
+        // normalized by totalPairs while pA/pB were normalized by totalSingles
+        // (raw token counts); that mismatch added a constant additive bias to every
+        // PMI value and shifted the >0 association threshold.
+        var margA = new Dictionary<T, long>();
+        var margB = new Dictionary<T, long>();
+        foreach (var ((a, b), count) in cooc)
+        {
+            margA[a] = margA.GetValueOrDefault(a) + count;
+            margB[b] = margB.GetValueOrDefault(b) + count;
+        }
 
         foreach (var ((a, b), count) in cooc)
         {
-            var pAb = (double)count / totalPairs;
-            var pA = (double)singles[a] / totalSingles;
-            var pB = (double)singles[b] / totalSingles;
-            var pmi = Math.Log2(pAb / (pA * pB));
+            var ma = margA[a];
+            var mb = margB[b];
+            // pmi = log2( p(a,b) / (p(a)·p(b)) ) = log2( count·N / (margA·margB) ), N = totalPairs
+            var pmi = Math.Log2((double)count * totalPairs / (ma * mb));
             if (!double.IsNaN(pmi) && !double.IsInfinity(pmi))
                 matrix.Entries[(a, b)] = pmi;
         }

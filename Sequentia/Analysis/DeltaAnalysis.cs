@@ -53,6 +53,9 @@ public static class DeltaAnalysis
         };
     }
 
+    // Reads an element big-endian (MSB first). This is intentional — DeltaAnalysis targets
+    // big-endian / network-order binary fields (see DeltaAnalysisTests) — so do not "fix"
+    // this to little-endian without also updating the tests and callers.
     private static long ReadElement(ReadOnlySpan<byte> data, int offset, int elementSize)
     {
         long value = 0;
