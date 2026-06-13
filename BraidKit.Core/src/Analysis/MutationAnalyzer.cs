@@ -82,9 +82,9 @@ public static class MutationAnalyzer
                     if (cdsResult is not null)
                     {
                         var (cs, ce, cf) = cdsResult.Value;
-                        // Adjust CDS coordinates to be relative to the genome (accounting for region start)
-                        var absCdsStart = cs + regionStart - 1;
-                        var absCdsEnd = ce + regionStart - 1;
+                        // Adjust CDS coordinates to genome coordinates (1-based)
+                        var absCdsStart = cs + regionStart;
+                        var absCdsEnd = ce + regionStart;
 
                         if (pos < absCdsStart || pos > absCdsEnd)
                         {
