@@ -1,73 +1,126 @@
 # BraidKit
 
-遗传物质序列（DNA / RNA / 蛋白质）分析工具包，提供 MCP Server 和 CLI 双接口，支持 AOT 原生编译。
+基因序列分析工具包。提供 CLI 和 MCP Server 双接口，内置 22+ 分析工具。基于 .NET 10 AOT 原生编译。
 
-复用 [BinToolkit](../BinToolkit) 的 [Sequentia](../BinToolkit/Sequentia) 序列分析库（通过符号链接），保持两项目算法代码一致。
+## 安装
 
-## 项目结构
+```bash
+# 克隆
+git clone https://github.com/anomalyco/BraidKit.git
+cd BraidKit
 
-```
-├── BraidKit.Core/      共享核心逻辑（类库），引用 Sequentia
-├── BraidKit.MCP/       MCP Server 入口（stdio 传输）
-├── BraidKit.CLI/       命令行入口（System.CommandLine）
-├── BraidKit.Tests/     xUnit 测试项目
-└── Sequentia -> ../BinToolkit/Sequentia   符号链接，共享序列分析库
-```
-
-- **Core** — 业务逻辑层，被 MCP 和 CLI 共同引用
-- **MCP** — 通过 Model Context Protocol 向 AI 助手暴露工具，使用 stdio 传输
-- **CLI** — 面向用户的命令行界面
-- **Tests** — 基于 xUnit 的单元测试
-- **Sequentia** — 符号链接至 BinToolkit 的独立序列分析库（后缀数组、BPE、PMI、NCD、FFT、小波、系统发育等）
-
-## 构建
-
-```powershell
+# 构建（需要 .NET 10 SDK）
 dotnet build
+
+# 发布为单文件 AOT 原生二进制
+dotnet publish BraidKit.CLI -c Release -o dist
+./dist/BraidKit
 ```
 
-## 运行测试
+## 用法
 
-```powershell
-dotnet test
+### 快速入门
+
+```bash
+# 基础统计
+braidkit report  sequence.fasta
+braidkit report  sequence.fasta --cds      # 自动检测 CDS
+
+# 翻译
+braidkit translate  sequence.fasta --cds
+braidkit translate  sequence.fasta --frame 2 --cds
+
+# 互信息
+braidkit pmi   sequence.fasta --mode bpe
+
+# 序列比对
+braidkit seq-diff  a.fasta -b b.fasta --translate --cds
+
+# 编码区定位
+braidkit locate  ha.fasta --aa 339 --cds
+
+# 查找基序
+braidkit search  ha.fasta "REKRRKR" --translate --cds
+
+# 系统发育树
+braidkit phylogeny  ref.fasta seq1.fasta seq2.fasta
 ```
 
-## 发布 AOT 产物
+### 环境变量
 
-```powershell
-# 自动从 Directory.Build.props 读取版本号
-.\Publish.ps1
+```bash
+export BRAIDKIT_CDS=1    # 全局开启 CDS 自动检测
+export BRAIDKIT_FRAME=2  # 默认阅读框 2
 
-# 手动指定版本号
-.\Publish.ps1 -Version 1.0.0
+braidkit translate ha.fasta  # 等同 --frame 2 --cds
+braidkit search ha.fasta "REKRRKR" --translate  # 等同 --cds
 ```
 
-脚本会自动检测当前平台（Windows / macOS / Linux），构建 MCP 和 CLI 两个 AOT 原生可执行文件，输出到 `Publish/` 目录。
+## 功能介绍
 
-## MCP Server 配置
+| 类别 | 工具 | 说明 |
+|------|------|------|
+| **组成** | `kmer` | k-mer 频率、熵、Zipf 幂律 |
+| | `gc-profile` | GC 含量滑动窗口 |
+| | `complement` | 反向互补链 |
+| **变异** | `seq-diff` | 两条序列差异检测 |
+| | `locate` | 氨基酸→DNA 坐标映射 |
+| | `fingerprint` | MD5/SHA256 哈希指纹 |
+| **周期性** | `autocorr` | 自相关与周期性检测 |
+| | `spectral-entropy` | 频谱熵与 1/f 噪声 |
+| | `wavelet` | 小波多分辨率分析 |
+| **模式发现** | `pmi` | 逐点互信息（BPE、单/多尺度） |
+| | `bpe` | BPE 分词基序发现 |
+| | `lz` | LZ 字典重复分析 |
+| | `repeats` | 串联重复检测 |
+| | `run-length` | 同聚物游程分析 |
+| **生物** | `translate` | DNA/RNA→蛋白翻译 |
+| | `orf` | 六框开放阅读框扫描 |
+| | `codon-usage` | 密码子使用偏倚 |
+| | `search` | IUPAC 模式搜索（含翻译搜索） |
+| **系统发育** | `ncd` | 归一化压缩距离矩阵 |
+| | `phylogeny` | UPGMA 系统发育树（Newick） |
+| **综合分析** | `report` | 一键报告（8 行/序列） |
 
-在 IDE 的 MCP 客户端（如 Copilot Chat）中添加配置：
+### 在线数据检索
 
-```json
-{
-  "mcpServers": {
-    "BraidKit": {
-      "type": "stdio",
-      "command": "dotnet",
-      "args": ["run", "--project", "BraidKit.MCP"]
-    }
-  }
-}
+```bash
+braidkit search-seq ncbi   "BRCA1" --organism human
+braidkit search-seq uniprot "P04637"
+braidkit fetch-seq    ncbi   NM_001256799  ./data
 ```
 
-## 版本管理
+## 区域选择
 
-版本号集中在 `Directory.Build.props` 中管理，所有项目共享。修改一处即可同步到构建和发布流程。
+所有单序列工具支持 `--start`/`--end` 区域选取和 `--cds` 自动编码区检测：
 
-## 技术栈
+```bash
+# 手动区域
+braidkit translate seq.fasta --start 100 --end 900
 
-- .NET 10.0
-- [ModelContextProtocol](https://www.nuget.org/packages/ModelContextProtocol) 1.1.0
-- [System.CommandLine](https://www.nuget.org/packages/System.CommandLine) 3.0.0-preview
-- xUnit 2.9.3
-- AOT (PublishAot)
+# 自动 CDS（最长 ORF ≥ 100aa）
+braidkit translate seq.fasta --cds
+```
+
+`--cds` 自动扫描全部 3 个正向阅读框，选取最长 ATG→Stop 区域并裁剪 UTR。配合 `seq-diff --translate --cds` 可直接比较跨物种蛋白。
+
+## 架构
+
+```
+BraidKit.CLI/      ← System.CommandLine 前端
+BraidKit.MCP/      ← MCP Server 接口
+BraidKit.Core/     ← 分析引擎（22 分析器）
+Sequentia/ → ../BinToolkit/Sequentia  ← 向量化序列算法库
+```
+
+三层分离，Core 零外部依赖（纯 BCL），AOT 原生编译。
+
+## 构建要求
+
+- .NET 10 SDK
+- macOS ARM64 / Linux x64
+- Sequentia 子模块（`git clone` 后需建立符号链接：`ln -s ../BinToolkit/Sequentia Sequentia`）
+
+## 许可
+
+MIT
