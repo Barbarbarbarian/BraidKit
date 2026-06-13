@@ -2,6 +2,7 @@
 using System.Text;
 using BraidKit.Core.Analysis;
 using BraidKit.Core.DataSource;
+using BraidKit.Core.IO;
 
 Console.OutputEncoding = Encoding.UTF8;
 
@@ -108,8 +109,7 @@ fetchCmd.SetAction(async (parseResult, token) =>
     var path = Path.Combine(dir, filename);
 
     using var writer = new StreamWriter(path);
-    writer.WriteLine($">{record.Accession} {record.Name ?? ""} [{record.Organism ?? ""}]");
-    WriteFastaLines(writer, record.Sequence);
+    FastaWriter.Write(writer, record.Accession, record.Name, record.Organism, record.Sequence);
 
     Console.WriteLine($"Saved: {path} ({record.Sequence.Length:N0} bp/aa)");
 });
@@ -751,26 +751,7 @@ mutCmd.SetAction(parseResult =>
 rootCmd.Subcommands.Add(mutCmd);
 
 // --- helpers ---
-static ISequenceService? CreateService(string db)
-{
-    return db.ToLowerInvariant() switch
-    {
-        "ncbi" => new NcbiService(new HttpClient()),
-        "ensembl" => new EnsemblService(new HttpClient()),
-        "uniprot" => new UniProtService(new HttpClient()),
-        "cbioportal" => new CBioPortalService(new HttpClient()),
-        _ => null,
-    };
-}
-
-static void WriteFastaLines(StreamWriter writer, string seq, int lineLen = 70)
-{
-    for (int i = 0; i < seq.Length; i += lineLen)
-    {
-        var len = Math.Min(lineLen, seq.Length - i);
-        writer.WriteLine(seq.AsSpan(i, len));
-    }
-}
+static ISequenceService? CreateService(string db) => ServiceFactory.Create(db, new HttpClient());
 
 static string SanitizeFilename(string accession)
 {

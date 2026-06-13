@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using BraidKit.Core.Analysis;
 using BraidKit.Core.DataSource;
+using BraidKit.Core.IO;
 using ModelContextProtocol.Server;
 
 namespace BraidKit.MCP.Tools;
@@ -9,12 +10,20 @@ internal class SequenceTools
 {
     private static readonly HttpClient _http = new();
 
-    private static readonly Dictionary<string, ISequenceService> _services = new()
+    // Built from ServiceFactory so MCP and CLI expose the same database set (cannot drift —
+    // e.g. cbioportal used to be CLI-only).
+    private static readonly Dictionary<string, ISequenceService> _services = BuildServices();
+
+    private static Dictionary<string, ISequenceService> BuildServices()
     {
-        ["ncbi"] = new NcbiService(_http),
-        ["ensembl"] = new EnsemblService(_http),
-        ["uniprot"] = new UniProtService(_http),
-    };
+        var dict = new Dictionary<string, ISequenceService>();
+        foreach (var db in ServiceFactory.KnownDatabases)
+        {
+            var svc = ServiceFactory.Create(db, _http);
+            if (svc is not null) dict[db] = svc;
+        }
+        return dict;
+    }
 
     // ── Online data retrieval ──
 
@@ -67,8 +76,7 @@ internal class SequenceTools
             var filename = $"{SanitizeFilename(record.Accession)}.fasta";
             var path = Path.Combine(outputDir, filename);
             using var writer = new StreamWriter(path);
-            writer.WriteLine($">{record.Accession} {record.Name ?? ""} [{record.Organism ?? ""}]");
-            WriteFastaLines(writer, record.Sequence);
+            FastaWriter.Write(writer, record.Accession, record.Name, record.Organism, record.Sequence);
 
             var lines = new List<string> { $"已保存: {path} ({record.Sequence.Length:N0} bp/aa)" };
             lines.Add($"Accession: {record.Accession}");
@@ -84,9 +92,10 @@ internal class SequenceTools
     [Description("列出可用的序列数据库及其说明。")]
     public string Databases() => string.Join("\n",
         "可用数据库:", "",
-        "  ncbi     NCBI GenBank — 核酸与蛋白质序列",
-        "  ensembl  Ensembl — 基因组序列、转录本、基因注释",
-        "  uniprot  UniProt — 蛋白质序列、功能注释");
+        "  ncbi       NCBI GenBank — 核酸与蛋白质序列",
+        "  ensembl    Ensembl — 基因组序列、转录本、基因注释",
+        "  uniprot    UniProt — 蛋白质序列、功能注释",
+        "  cbioportal cBioPortal — TCGA 肿瘤突变数据");
 
     // ── Analysis tools ──
 
@@ -385,15 +394,6 @@ internal class SequenceTools
     }
 
     // ── Helpers ──
-
-    private static void WriteFastaLines(StreamWriter writer, string seq, int lineLen = 70)
-    {
-        for (int i = 0; i < seq.Length; i += lineLen)
-        {
-            var len = Math.Min(lineLen, seq.Length - i);
-            writer.WriteLine(seq.AsSpan(i, len));
-        }
-    }
 
     private static string SanitizeFilename(string accession)
     {
