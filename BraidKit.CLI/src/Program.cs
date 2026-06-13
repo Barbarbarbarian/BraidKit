@@ -123,6 +123,7 @@ dbCmd.SetAction(_ =>
     Console.WriteLine("  ncbi     NCBI GenBank — nucleotide and protein sequences");
     Console.WriteLine("  ensembl  Ensembl — genome sequences, transcripts, gene annotations");
     Console.WriteLine("  uniprot  UniProt — protein sequences, functional annotations");
+    Console.WriteLine("  cbioportal  cBioPortal — cancer genomics, mutation data (TCGA)");
 });
 rootCmd.Subcommands.Add(dbCmd);
 
@@ -736,6 +737,7 @@ static ISequenceService? CreateService(string db)
         "ncbi" => new NcbiService(new HttpClient()),
         "ensembl" => new EnsemblService(new HttpClient()),
         "uniprot" => new UniProtService(new HttpClient()),
+        "cbioportal" => new CBioPortalService(new HttpClient()),
         _ => null,
     };
 }
