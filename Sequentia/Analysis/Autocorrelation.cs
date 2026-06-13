@@ -27,6 +27,11 @@ public static class Autocorrelation
         var q = quantizer ?? (x => x is byte b ? b : x!.GetHashCode());
         for (var i = 0; i < data.Length; i++) signal[i] = q(data[i]);
 
+        // Degenerate input (< 2 samples) makes RealFft.Inverse index into a zero-length
+        // buffer (padded == 0). Bail out BEFORE the FFT — the old len<3 guard ran after it.
+        if (signal.Length < 2)
+            return new AutocorrResult { Peaks = [], Values = [] };
+
         // Wiener-Khinchin: autocorrelation = IFFT(|FFT|²)
         var spectrum = RealFft.Forward(signal);
         var ps = RealFft.PowerSpectrum(spectrum);

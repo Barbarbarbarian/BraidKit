@@ -7,7 +7,9 @@ namespace Sequentia.Analysis;
 public class PhylogenyNode
 {
     public string? Label { get; init; }
-    public double BranchLength { get; init; }
+    public double BranchLength { get; set; }
+    /// <summary>UPGMA cluster height (merge distance / 2). Leaves have Height 0.</summary>
+    public double Height { get; set; }
     public List<PhylogenyNode> Children { get; init; } = [];
 
     public bool IsLeaf => Children.Count == 0;
@@ -70,11 +72,16 @@ public static class FormatPhylogeny
                 }
             }
 
-            // Merge i and j into a new cluster
+            // UPGMA merges clusters at height h = minDist/2. Each child's branch length is the
+            // edge from the child up to this new node = h − child's own height. The new node's
+            // own BranchLength (edge to its parent) is assigned when it is itself merged.
+            var h = minDist / 2;
+            nodes[minI].BranchLength = h - nodes[minI].Height;
+            nodes[minJ].BranchLength = h - nodes[minJ].Height;
             var newNode = new PhylogenyNode
             {
                 Children = [nodes[minI], nodes[minJ]],
-                BranchLength = minDist / 2
+                Height = h
             };
 
             // UPGMA: update distances from new cluster to all other active clusters

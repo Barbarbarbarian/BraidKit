@@ -46,6 +46,11 @@ public static class RealFft
 
     public static double[] Inverse(Complex[] spectrum)
     {
+        // A half-complex spectrum shorter than 2 implies padded == 0, which would index into
+        // zero-length arrays below. A length-1 spectrum is pure DC -> a length-1 constant.
+        if (spectrum.Length < 2)
+            return spectrum.Length == 1 ? [spectrum[0].Real] : [];
+
         var halfLen = spectrum.Length - 1;
         var padded = halfLen * 2;
 
