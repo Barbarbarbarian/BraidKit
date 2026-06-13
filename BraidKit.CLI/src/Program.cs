@@ -288,13 +288,22 @@ ncdCmd.SetAction(parseResult =>
 rootCmd.Subcommands.Add(ncdCmd);
 
 // --- phylogeny ---
-var phyloCmd = new Command("phylogeny", "Build phylogenetic tree (UPGMA on NCD) from multiple sequences");
+var phyloCmd = new Command("phylogeny", "Build phylogenetic tree (UPGMA) from multiple sequences");
 var phyloFilesArg = new Argument<string[]>("files") { Description = "Three or more FASTA/FASTQ files", Arity = new ArgumentArity(3, 99) };
+var phyloMethodOpt = new Option<string>("--method") { DefaultValueFactory = _ => "ncd", Description = "Distance: ncd (compression, near-duplicates) | kmer (k-mer composition, diverged sequences)" };
+var phyloKOpt = new Option<int>("--k") { DefaultValueFactory = _ => 5, Description = "k-mer size for --method kmer (default 5)" };
+var phyloMetricOpt = new Option<string>("--metric") { DefaultValueFactory = _ => "js", Description = "k-mer metric for --method kmer: js (Jensen-Shannon) | cos (cosine)" };
 phyloCmd.Arguments.Add(phyloFilesArg);
+phyloCmd.Options.Add(phyloMethodOpt);
+phyloCmd.Options.Add(phyloKOpt);
+phyloCmd.Options.Add(phyloMetricOpt);
 phyloCmd.SetAction(parseResult =>
 {
     var files = parseResult.GetValue(phyloFilesArg)!;
-    Console.WriteLine(PhylogenyAnalyzer.Analyze(files));
+    var method = parseResult.GetValue(phyloMethodOpt);
+    var k = parseResult.GetValue(phyloKOpt);
+    var metric = parseResult.GetValue(phyloMetricOpt);
+    Console.WriteLine(PhylogenyAnalyzer.Analyze(files, method, k, metric));
 });
 rootCmd.Subcommands.Add(phyloCmd);
 

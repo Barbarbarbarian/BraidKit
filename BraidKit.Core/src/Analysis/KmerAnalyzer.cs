@@ -83,7 +83,7 @@ public static class KmerAnalyzer
         for (int n = 1; n <= maxN; n++)
         {
             var profile = NgramAnalyzer.Analyze<byte>(data, n);
-            var distinct = CountDistinctKmers(data, n);
+            var distinct = KmerComposition.Profile<byte>(data, n).Count;
             var alphabetSize = type == SequenceType.Protein ? 21 : 4;
             var possible = (long)Math.Pow(alphabetSize, n);
             var covStr = possible > 1000000
@@ -93,19 +93,6 @@ public static class KmerAnalyzer
                 + $"{profile.HapaxRatio * 100,6:F1}%  {profile.Top10Concentration * 100,6:F1}%  "
                 + $"{profile.ZipfAlpha,7:F2}  {profile.ZipfR2,8:F3}  {covStr}");
         }
-    }
-
-    private static int CountDistinctKmers(ReadOnlySpan<byte> data, int n)
-    {
-        var seen = new HashSet<int>();
-        for (int i = 0; i <= data.Length - n; i++)
-        {
-            int hash = 17;
-            for (int j = 0; j < n; j++)
-                hash = hash * 31 + data[i + j];
-            seen.Add(hash);
-        }
-        return seen.Count;
     }
 
     private static string GetTypeLabel(SequenceType type) => type switch

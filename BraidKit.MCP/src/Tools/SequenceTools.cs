@@ -173,10 +173,13 @@ internal class SequenceTools
         => McpOutput.Truncate(NcdAnalyzer.Analyze(filePaths));
 
     [McpServerTool]
-    [Description("基于 NCD 距离矩阵构建系统发育树（UPGMA 聚类），输出 Newick 格式。")]
+    [Description("基于序列距离构建系统发育树（UPGMA 聚类），输出 Newick。method=ncd（压缩距离，适合近重复/变异序列）或 kmer（k-mer 组成距离，适合中度分化序列，比 NCD 更有区分度）。")]
     public string Phylogeny(
-        [Description("三个或多个 FASTA/FASTQ 文件路径")] string[] filePaths)
-        => McpOutput.Truncate(PhylogenyAnalyzer.Analyze(filePaths));
+        [Description("三个或多个 FASTA/FASTQ 文件路径")] string[] filePaths,
+        [Description("距离方法: ncd（压缩，近重复）| kmer（k-mer 组成，中度分化）。默认 ncd")] string method = "ncd",
+        [Description("k-mer 大小（method=kmer）。默认 5")] int k = 5,
+        [Description("k-mer 度量（method=kmer）: js（Jensen-Shannon）| cos（余弦）。默认 js")] string metric = "js")
+        => McpOutput.Truncate(PhylogenyAnalyzer.Analyze(filePaths, method, k, metric));
 
     [McpServerTool]
     [Description("位置语法分析。在多条序列中发现位置特异性 k-mer，识别固定位置出现的保守基序。")]

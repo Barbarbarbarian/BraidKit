@@ -7,8 +7,11 @@ namespace BraidKit.Core.Analysis;
 
 public static class PhylogenyAnalyzer
 {
-    public static string Analyze(string[] filePaths)
+    public static string Analyze(string[] filePaths, string method = "ncd", int k = 5, string metric = "js")
     {
+        var useKmer = method.Equals("kmer", StringComparison.OrdinalIgnoreCase);
+        var methodLabel = useKmer ? $"k-mer (k={k}, {metric})" : "NCD";
+
         if (filePaths.Length < 3)
             return "At least 3 sequence files required to build a phylogenetic tree.";
 
@@ -35,16 +38,18 @@ public static class PhylogenyAnalyzer
             var labels = allRecords.Select(r => r.Label).ToArray();
 
             var sb = new StringBuilder();
-            sb.AppendLine("# Phylogenetic Tree (UPGMA on NCD)");
+            sb.AppendLine($"# Phylogenetic Tree (UPGMA on {methodLabel})");
             sb.AppendLine($"  Sequences: {labels.Length}");
             sb.AppendLine();
 
-            var matrix = Ncd.DistanceMatrix<byte>(sequences);
+            var matrix = useKmer
+                ? KmerComposition.DistanceMatrix<byte>(sequences, k, metric)
+                : Ncd.DistanceMatrix<byte>(sequences);
             var tree = FormatPhylogeny.BuildTree(matrix, labels);
             var newick = FormatPhylogeny.ToNewick(tree);
 
             sb.AppendLine("--- Newick Format ---");
-            sb.AppendLine($"{newick};");
+            sb.AppendLine(newick);   // FormatPhylogeny.ToNewick already terminates with ';'
             sb.AppendLine();
 
             sb.AppendLine("--- Distance Matrix ---");
@@ -70,15 +75,14 @@ public static class PhylogenyAnalyzer
                     pairs.Add((i, j, matrix[i, j]));
             pairs.Sort((a, b) => a.Dist.CompareTo(b.Dist));
 
-            sb.AppendLine($"  {"Pair",30}  {"NCD",8}");
+            sb.AppendLine($"  {"Pair",30}  {methodLabel,8}");
             sb.AppendLine($"  {"",30}  {"",8}");
             foreach (var (i, j, d) in pairs)
                 sb.AppendLine($"  {Truncate(labels[i], 12)} ↔ {Truncate(labels[j], 12),12}  {d,8:F4}");
 
             sb.AppendLine();
-            sb.AppendLine("Note: NCD-based distances are approximate and may have limited resolution");
-            sb.AppendLine("for closely related sequences. For precise phylogenetics, use alignment-based");
-            sb.AppendLine("methods (e.g., maximum likelihood, Bayesian inference).");
+            sb.AppendLine($"Note: {methodLabel} distance is alignment-free and approximate. For publication-grade");
+            sb.AppendLine("phylogenetics, use alignment-based methods (maximum likelihood, Bayesian inference).");
 
             return sb.ToString();
         }
