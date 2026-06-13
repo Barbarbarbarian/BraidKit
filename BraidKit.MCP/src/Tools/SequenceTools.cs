@@ -360,7 +360,19 @@ internal class SequenceTools
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
         [Description("区域结束（1-based，0=全序列）")] int end = 0,
         [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
-        => McpOutput.Truncate(ReportAnalyzer.Analyze(filePath, start, end, cds: cds));
+        => McpOutput.Truncate(ReportAnalyzer.Analyze(filePath, start, end, cds));
+
+    [McpServerTool]
+    [Description("验证基因突变是否为真正的编码区突变、翻译影响类型。可用于辨别非编码区突变被错误标注为编码突变的案例。")]
+    public string ValidateMutation(
+        [Description("基因组 FASTA 文件路径")] string filePath,
+        [Description("突变位置（1-based 基因组坐标）")] int position,
+        [Description("参考碱基")] string referenceBase,
+        [Description("替代碱基")] string alternateBase,
+        [Description("自动检测编码区")] bool cds = false,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(MutationAnalyzer.Analyze(filePath, [position], [referenceBase[0]], [alternateBase[0]], start, end, cds));
 
     // ── Helpers ──
 

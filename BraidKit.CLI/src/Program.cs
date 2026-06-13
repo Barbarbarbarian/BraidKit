@@ -702,6 +702,32 @@ rptCmd.SetAction(parseResult =>
 });
 rootCmd.Subcommands.Add(rptCmd);
 
+// --- validate-mutation ---
+var mutCmd = new Command("validate-mutation", "Validate mutation coding status and translation impact");
+var mutFileArg = new Argument<string>("file") { Description = "Genome FASTA file" };
+var mutPosOpt = new Option<int>("--pos", "-p") { Description = "Mutation position (1-based)" };
+var mutRefOpt = new Option<string>("--ref", "-r") { Description = "Reference base" };
+var mutAltOpt = new Option<string>("--alt", "-a") { Description = "Alternate base" };
+mutCmd.Arguments.Add(mutFileArg);
+mutCmd.Options.Add(mutPosOpt);
+mutCmd.Options.Add(mutRefOpt);
+mutCmd.Options.Add(mutAltOpt);
+mutCmd.Options.Add(regionStartOpt);
+mutCmd.Options.Add(regionEndOpt);
+mutCmd.Options.Add(cdsOpt);
+mutCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(mutFileArg)!;
+    var pos = parseResult.GetValue(mutPosOpt);
+    var r = parseResult.GetValue(mutRefOpt)!;
+    var a = parseResult.GetValue(mutAltOpt)!;
+    var start = parseResult.GetValue(regionStartOpt);
+    var end = parseResult.GetValue(regionEndOpt);
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(MutationAnalyzer.Analyze(file, [pos], [r[0]], [a[0]], start, end, cds));
+});
+rootCmd.Subcommands.Add(mutCmd);
+
 // --- helpers ---
 static ISequenceService? CreateService(string db)
 {
