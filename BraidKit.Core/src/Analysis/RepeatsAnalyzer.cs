@@ -76,7 +76,7 @@ public static class RepeatsAnalyzer
     {
         var repeats = new List<RepeatInfo>();
         var n = data.Length;
-        var seen = new HashSet<int>();
+        var seen = new HashSet<(int Pos, int Len)>();
 
         for (int i = 1; i < n; i++)
         {
@@ -98,8 +98,10 @@ public static class RepeatsAnalyzer
                 var groups = GroupNonOverlapping(positions, len);
                 if (groups.Count >= 2)
                 {
-                    var key = HashRepeat(data, positions[0], len);
-                    if (seen.Add(key))
+                    // A repeat is uniquely identified by its (min start, length) — same tuple
+                    // means the same substring — so dedup on the tuple, not a collision-prone
+                    // content hash.
+                    if (seen.Add((positions[0], len)))
                     {
                         repeats.Add(new RepeatInfo(len, groups.Count, positions[0], positions));
                     }
@@ -119,8 +121,7 @@ public static class RepeatsAnalyzer
             var minGroups = GroupNonOverlapping(positions, len);
             if (minGroups.Count >= 2)
             {
-                var key = HashRepeat(data, positions[0], len);
-                if (seen.Add(key))
+                if (seen.Add((positions[0], len)))
                 {
                     repeats.Add(new RepeatInfo(len, minGroups.Count, positions[0], positions));
                 }
@@ -157,14 +158,6 @@ public static class RepeatsAnalyzer
         foreach (var b in covered)
             if (b) count++;
         return count;
-    }
-
-    private static int HashRepeat(ReadOnlySpan<byte> data, int pos, int len)
-    {
-        int hash = 17;
-        for (int i = pos; i < pos + len && i < data.Length; i++)
-            hash = hash * 31 + data[i];
-        return hash;
     }
 
     private static string GetPreview(ReadOnlySpan<byte> data, int pos, int len, SequenceType type)

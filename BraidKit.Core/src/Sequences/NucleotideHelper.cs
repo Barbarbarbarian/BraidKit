@@ -76,6 +76,21 @@ public static class NucleotideHelper
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsAmbiguous(byte nucleotide) => nucleotide is >= 4 and < 15;
 
+    /// <summary>
+    /// Count G/C and A/T (unambiguous) bases. Ambiguous codes (N, gaps, IUPAC) are excluded
+    /// from both the counts and the denominator, so GC% = Gc / Unambiguous.
+    /// </summary>
+    public static (int Gc, int At, int Unambiguous) ComputeGc(ReadOnlySpan<byte> sequence)
+    {
+        int gc = 0, at = 0;
+        foreach (var b in sequence)
+        {
+            if (b == (byte)Nucleotide.G || b == (byte)Nucleotide.C) gc++;
+            else if (b == (byte)Nucleotide.A || b == (byte)Nucleotide.T) at++;
+        }
+        return (gc, at, gc + at);
+    }
+
     public static void ReverseComplement(Span<byte> sequence)
     {
         int i = 0;

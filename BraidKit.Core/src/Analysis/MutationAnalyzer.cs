@@ -89,8 +89,9 @@ public static class MutationAnalyzer
                 }
 
                 // Translate CDS to protein
-                var cdsBases = genome.AsSpan(cdsStart, cdsEnd - cdsStart + 1);
-                var protSeq = TranslationTable.Translate(cdsBases);
+                // CDS span includes the terminal stop (DetectCds guarantees one); translate
+                // everything but the stop so protSeq holds only real residues.
+                var protSeq = TranslationTable.Translate(genome.AsSpan(cdsStart, cdsEnd - cdsStart + 1 - 3));
 
                 if (codonNum < 1 || codonNum > protSeq.Length)
                 {
@@ -158,7 +159,7 @@ public static class MutationAnalyzer
                 if (cdsResult is not null)
                 {
                     var (cs, ce, cf) = cdsResult.Value;
-                    sb.AppendLine($"  CDS: frame +{cf + 1}, nt {cs + regionStart}-{ce + regionStart} ({(ce - cs + 1)}bp, {(ce - cs + 1) / 3}aa)");
+                    sb.AppendLine($"  CDS: frame +{cf + 1}, nt {cs + regionStart}-{ce + regionStart} ({(ce - cs + 1)}bp, {(ce - cs + 1) / 3 - 1}aa)");
                 }
                 else
                 {

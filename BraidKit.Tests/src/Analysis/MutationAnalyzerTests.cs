@@ -286,4 +286,14 @@ public class MutationAnalyzerTests : IDisposable
             Path.Combine(_tmpDir, "orf.fasta"), "TEST", "A12", cds: true);
         Assert.Contains("invalid protein change", result);
     }
+
+    [Fact]
+    public void ByProtein_StopCodonPosition_IsOutOfRange()
+    {
+        // orf.fasta encodes 100 residues + a stop codon. The stop is not a residue, so
+        // addressing codon 101 (the stop position) must be rejected, not silently accepted.
+        var result = MutationAnalyzer.AnalyzeByProtein(
+            Path.Combine(_tmpDir, "orf.fasta"), "TEST", "M101L", cds: true);
+        Assert.Contains("out of range", result);
+    }
 }

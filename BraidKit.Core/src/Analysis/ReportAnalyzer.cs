@@ -88,15 +88,7 @@ public static class ReportAnalyzer
         var gcValues = new List<double>();
         for (int i = 0; i + window <= len; i += step)
         {
-            int gc = 0, n = 0;
-            for (int j = i; j < i + window; j++)
-            {
-                if (record.Sequence[j] < 4)
-                {
-                    if (record.Sequence[j] is 2 or 3) gc++;
-                    n++;
-                }
-            }
+            var (gc, _, n) = NucleotideHelper.ComputeGc(record.Sequence.AsSpan(i, window));
             if (n > 0) gcValues.Add((double)gc / n * 100);
         }
 

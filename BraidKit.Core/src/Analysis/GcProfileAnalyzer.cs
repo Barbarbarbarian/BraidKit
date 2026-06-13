@@ -29,16 +29,7 @@ public static class GcProfileAnalyzer
                 sb.AppendLine($"Length: {record.Length:N0} bp");
                 sb.AppendLine();
 
-                int gc = 0, at = 0, n = 0;
-                for (int i = 0; i < record.Length; i++)
-                {
-                    if (record.Sequence[i] < 4)
-                    {
-                        if (record.Sequence[i] is 2 or 3) gc++;
-                        else at++;
-                        n++;
-                    }
-                }
+                var (gc, at, n) = NucleotideHelper.ComputeGc(record.Sequence);
 
                 var overallGc = n > 0 ? (double)gc / n * 100 : 0;
                 sb.AppendLine("--- Summary ---");
@@ -64,16 +55,7 @@ public static class GcProfileAnalyzer
                 for (int i = 0; i < windowCount; i++)
                 {
                     int pos = i * effectiveStep;
-                    int wgc = 0, wn = 0;
-                    var slice = record.Sequence.AsSpan(pos, effectiveWin);
-                    for (int j = 0; j < slice.Length; j++)
-                    {
-                        if (slice[j] < 4)
-                        {
-                            if (slice[j] is 2 or 3) wgc++;
-                            wn++;
-                        }
-                    }
+                    var (wgc, _, wn) = NucleotideHelper.ComputeGc(record.Sequence.AsSpan(pos, effectiveWin));
                     windows[i] = (pos + 1, wn > 0 ? (double)wgc / wn * 100 : 0);
                 }
 

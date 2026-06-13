@@ -154,4 +154,14 @@ public class NucleotideTests
         Assert.Equal(-1.0, enc[2]);  // C
         Assert.Equal(-1.0, enc[3]);  // G  (C <-> G complement pair)
     }
+
+    [Fact]
+    public void ComputeGc_ExcludesAmbiguousBases()
+    {
+        // G G N N A → 2 G/C, 1 A/T, 3 unambiguous (N excluded from counts and denominator).
+        var (gc, at, n) = NucleotideHelper.ComputeGc(NucleotideHelper.Parse("GGNNA"));
+        Assert.Equal(2, gc);
+        Assert.Equal(1, at);
+        Assert.Equal(3, n);
+    }
 }

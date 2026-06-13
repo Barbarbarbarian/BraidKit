@@ -32,10 +32,8 @@ public static class FingerprintAnalyzer
 
                 if (record.Type is SequenceType.DNA or SequenceType.RNA)
                 {
-                    int gc = 0;
-                    for (int i = 0; i < record.Length; i++)
-                        if (record.Sequence[i] is 2 or 3) gc++;
-                    sb.AppendLine($"  GC%:        {(record.Length > 0 ? (double)gc / record.Length * 100 : 0):F2}%");
+                    var (gc, _, n) = NucleotideHelper.ComputeGc(record.Sequence);
+                    sb.AppendLine($"  GC%:        {(n > 0 ? (double)gc / n * 100 : 0):F2}%");
                 }
 
                 var first10 = record.Sequence.AsSpan(0, Math.Min(10, record.Length));

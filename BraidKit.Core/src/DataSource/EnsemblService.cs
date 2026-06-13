@@ -38,11 +38,8 @@ public sealed class EnsemblService : ISequenceService
         var records = new List<SeqRecord>();
         using var doc = JsonDocument.Parse(json);
 
-        var total = doc.RootElement.TryGetProperty("hits", out var hitsArr)
-            ? hitsArr.GetArrayLength()
-            : 0;
-
-        if (!doc.RootElement.TryGetProperty("hits", out hitsArr)) 
+        var root = doc.RootElement;
+        if (!root.TryGetProperty("hits", out var hitsArr))
             return new SeqSearchResult { TotalCount = 0, Records = [], Query = request.Query, Database = DatabaseName };
 
         foreach (var hit in hitsArr.EnumerateArray())
@@ -65,9 +62,15 @@ public sealed class EnsemblService : ISequenceService
             });
         }
 
+        // Ensembl exposes the full match count as "possible_total"; fall back to the page
+        // size when the field is absent (older endpoints / format variants).
+        int totalCount = records.Count;
+        if (root.TryGetProperty("possible_total", out var pt) && pt.TryGetInt32(out var ptv) && ptv > totalCount)
+            totalCount = ptv;
+
         return new SeqSearchResult
         {
-            TotalCount = total,
+            TotalCount = totalCount,
             Records = records,
             Query = request.Query,
             Database = DatabaseName,

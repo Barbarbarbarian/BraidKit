@@ -129,4 +129,16 @@ public class EnsemblServiceTests
         Assert.NotNull(rec);
         Assert.Equal("ENSG1", rec!.Accession);   // no ".version" suffix
     }
+
+    [Fact]
+    public async Task Ensembl_Search_PossibleTotal_OverridesPageCount()
+    {
+        // "possible_total" carries the true hit count; without it TotalCount fell back to page size.
+        var http = new HttpClient(new StubHandler(_ => (HttpStatusCode.OK,
+            """{"hits":[{"id":"ENSG1","name":"n"}],"possible_total":1234}""")));
+        var svc = new EnsemblService(http);
+        var res = await svc.SearchAsync(new SeqSearchRequest { Query = "BRCA1", Database = "ensembl" });
+        Assert.Equal(1234, res.TotalCount);
+        Assert.Single(res.Records);
+    }
 }
