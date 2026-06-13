@@ -7,14 +7,14 @@ namespace BraidKit.Core.Analysis;
 
 public static class ReportAnalyzer
 {
-    public static string Analyze(string filePath, int start = 0, int end = 0)
+    public static string Analyze(string filePath, int start = 0, int end = 0, bool cds = false)
     {
         var err = ErrorResult.ValidateFile(filePath);
         if (err is not null) return err;
 
         try
         {
-            var records = SequenceReader.ReadRegion(filePath, start, end).ToList();
+            var records = SequenceReader.ReadRegion(filePath, start, end, cds).ToList();
             if (records.Count == 0) return "Error: No sequences found.";
 
             var sb = new StringBuilder();
@@ -196,9 +196,14 @@ public static class ReportAnalyzer
         var results = OrfAnalyzer.AnalyzeFromRecord(record, minLength);
         if (string.IsNullOrWhiteSpace(results)) return "";
 
-        var lines = results.Trim().Split('\n');
-        var topLines = lines.Take(2);
-        return $"  ORF: {string.Join(" | ", topLines).Trim()}";
+        var lines = results.Trim().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length == 0) return "";
+
+        var totalLine = lines[0].Trim();
+        var topOrfs = lines.Skip(1).Take(2).Select(l => l.Trim()).ToList();
+        if (topOrfs.Count == 0) return "";
+
+        return $"  ORF: {totalLine} — {string.Join("; ", topOrfs)}";
     }
 
     private static string ComputeHash(byte[] data, string algorithm)

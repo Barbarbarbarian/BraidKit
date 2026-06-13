@@ -129,6 +129,10 @@ rootCmd.Subcommands.Add(dbCmd);
 // --- shared region options ---
 var regionStartOpt = new Option<int>("--start") { DefaultValueFactory = _ => 0, Description = "Region start (1-based, 0=full)" };
 var regionEndOpt = new Option<int>("--end") { DefaultValueFactory = _ => 0, Description = "Region end (1-based, 0=full)" };
+var cdsOpt = new Option<bool>("--cds") { DefaultValueFactory = _ => EnvBool("BRAIDKIT_CDS"), Description = "Auto-detect CDS (longest ORF, trim UTRs) [env: BRAIDKIT_CDS=1]" };
+
+static bool EnvBool(string key) => Environment.GetEnvironmentVariable(key) is "1" or "true";
+static int EnvInt(string key, int fallback) => int.TryParse(Environment.GetEnvironmentVariable(key), out var v) ? v : fallback;
 
 // --- k-mer ---
 var kmerCmd = new Command("kmer", "k-mer frequency, entropy, and Zipf analysis");
@@ -140,6 +144,7 @@ kmerCmd.Options.Add(kmerMaxNOpt);
 kmerCmd.Options.Add(kmerTransOpt);
 kmerCmd.Options.Add(regionStartOpt);
 kmerCmd.Options.Add(regionEndOpt);
+kmerCmd.Options.Add(cdsOpt);
 kmerCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(kmerFileArg)!;
@@ -147,7 +152,8 @@ kmerCmd.SetAction(parseResult =>
     var trans = parseResult.GetValue(kmerTransOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(KmerAnalyzer.Analyze(file, maxN, start, end, trans));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(KmerAnalyzer.Analyze(file, maxN, start, end, cds: cds, translate: trans));
 });
 rootCmd.Subcommands.Add(kmerCmd);
 
@@ -163,6 +169,7 @@ entropyCmd.Options.Add(entropyStepOpt);
 entropyCmd.Options.Add(entropyEncOpt);
 entropyCmd.Options.Add(regionStartOpt);
 entropyCmd.Options.Add(regionEndOpt);
+entropyCmd.Options.Add(cdsOpt);
 entropyCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(entropyFileArg)!;
@@ -171,7 +178,8 @@ entropyCmd.SetAction(parseResult =>
     var enc = parseResult.GetValue(entropyEncOpt)!;
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(EntropyAnalyzer.Analyze(file, win, step, enc, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(EntropyAnalyzer.Analyze(file, win, step, enc, start, end, cds: cds));
 });
 rootCmd.Subcommands.Add(entropyCmd);
 
@@ -185,6 +193,7 @@ autocorrCmd.Options.Add(autocorrLagOpt);
 autocorrCmd.Options.Add(autocorrEncOpt);
 autocorrCmd.Options.Add(regionStartOpt);
 autocorrCmd.Options.Add(regionEndOpt);
+autocorrCmd.Options.Add(cdsOpt);
 autocorrCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(autocorrFileArg)!;
@@ -192,7 +201,8 @@ autocorrCmd.SetAction(parseResult =>
     var enc = parseResult.GetValue(autocorrEncOpt)!;
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(AutocorrAnalyzer.Analyze(file, lag, enc, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(AutocorrAnalyzer.Analyze(file, lag, enc, start, end, cds: cds));
 });
 rootCmd.Subcommands.Add(autocorrCmd);
 
@@ -202,12 +212,14 @@ var runlenFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ fi
 runlenCmd.Arguments.Add(runlenFileArg);
 runlenCmd.Options.Add(regionStartOpt);
 runlenCmd.Options.Add(regionEndOpt);
+runlenCmd.Options.Add(cdsOpt);
 runlenCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(runlenFileArg)!;
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(RunLengthAnalyzer.Analyze(file, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(RunLengthAnalyzer.Analyze(file, start, end, cds: cds));
 });
 rootCmd.Subcommands.Add(runlenCmd);
 
@@ -221,6 +233,7 @@ repeatsCmd.Options.Add(repeatsMinLenOpt);
 repeatsCmd.Options.Add(repeatsTopNOpt);
 repeatsCmd.Options.Add(regionStartOpt);
 repeatsCmd.Options.Add(regionEndOpt);
+repeatsCmd.Options.Add(cdsOpt);
 repeatsCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(repeatsFileArg)!;
@@ -228,7 +241,8 @@ repeatsCmd.SetAction(parseResult =>
     var topN = parseResult.GetValue(repeatsTopNOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(RepeatsAnalyzer.Analyze(file, minLen, topN, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(RepeatsAnalyzer.Analyze(file, minLen, topN, start, end, cds: cds));
 });
 rootCmd.Subcommands.Add(repeatsCmd);
 
@@ -246,6 +260,7 @@ pmiCmd.Options.Add(pmiTopOpt);
 pmiCmd.Options.Add(pmiBpeVocabOpt);
 pmiCmd.Options.Add(regionStartOpt);
 pmiCmd.Options.Add(regionEndOpt);
+pmiCmd.Options.Add(cdsOpt);
 pmiCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(pmiFileArg)!;
@@ -255,7 +270,8 @@ pmiCmd.SetAction(parseResult =>
     var bpeVocab = parseResult.GetValue(pmiBpeVocabOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(PmiAnalyzer.Analyze(file, win, mode, topN, start, end, bpeVocab));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(PmiAnalyzer.Analyze(file, win, mode, topN, start, end, cds: cds, bpeVocab: bpeVocab));
 });
 rootCmd.Subcommands.Add(pmiCmd);
 
@@ -337,6 +353,7 @@ bpeCmd.Options.Add(bpeVocabOpt);
 bpeCmd.Options.Add(bpeTopOpt);
 bpeCmd.Options.Add(regionStartOpt);
 bpeCmd.Options.Add(regionEndOpt);
+bpeCmd.Options.Add(cdsOpt);
 bpeCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(bpeFileArg)!;
@@ -344,7 +361,8 @@ bpeCmd.SetAction(parseResult =>
     var topN = parseResult.GetValue(bpeTopOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(BpeAnalyzer.Analyze(file, vocab, topN, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(BpeAnalyzer.Analyze(file, vocab, topN, start, end, cds: cds));
 });
 rootCmd.Subcommands.Add(bpeCmd);
 
@@ -358,6 +376,7 @@ lzCmd.Options.Add(lzModeOpt);
 lzCmd.Options.Add(lzTopOpt);
 lzCmd.Options.Add(regionStartOpt);
 lzCmd.Options.Add(regionEndOpt);
+lzCmd.Options.Add(cdsOpt);
 lzCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(lzFileArg)!;
@@ -365,7 +384,8 @@ lzCmd.SetAction(parseResult =>
     var topN = parseResult.GetValue(lzTopOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(LzAnalyzer.Analyze(file, mode, topN, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(LzAnalyzer.Analyze(file, mode, topN, start, end, cds: cds));
 });
 rootCmd.Subcommands.Add(lzCmd);
 
@@ -381,6 +401,7 @@ waveletCmd.Options.Add(waveletKindOpt);
 waveletCmd.Options.Add(waveletEncOpt);
 waveletCmd.Options.Add(regionStartOpt);
 waveletCmd.Options.Add(regionEndOpt);
+waveletCmd.Options.Add(cdsOpt);
 waveletCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(waveletFileArg)!;
@@ -389,7 +410,8 @@ waveletCmd.SetAction(parseResult =>
     var enc = parseResult.GetValue(waveletEncOpt)!;
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(WaveletAnalyzer.Analyze(file, levels, kind, enc, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(WaveletAnalyzer.Analyze(file, levels, kind, enc, start, end, cds: cds));
 });
 rootCmd.Subcommands.Add(waveletCmd);
 
@@ -401,13 +423,15 @@ permCmd.Arguments.Add(permFileArg);
 permCmd.Options.Add(permOrderOpt);
 permCmd.Options.Add(regionStartOpt);
 permCmd.Options.Add(regionEndOpt);
+permCmd.Options.Add(cdsOpt);
 permCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(permFileArg)!;
     var order = parseResult.GetValue(permOrderOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(PermEntropyAnalyzer.Analyze(file, order, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(PermEntropyAnalyzer.Analyze(file, order, start, end, cds: cds));
 });
 rootCmd.Subcommands.Add(permCmd);
 
@@ -419,13 +443,15 @@ specCmd.Arguments.Add(specFileArg);
 specCmd.Options.Add(specEncOpt);
 specCmd.Options.Add(regionStartOpt);
 specCmd.Options.Add(regionEndOpt);
+specCmd.Options.Add(cdsOpt);
 specCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(specFileArg)!;
     var enc = parseResult.GetValue(specEncOpt)!;
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(SpectralEntropyAnalyzer.Analyze(file, enc, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(SpectralEntropyAnalyzer.Analyze(file, enc, start, end, cds: cds));
 });
 rootCmd.Subcommands.Add(specCmd);
 
@@ -437,34 +463,38 @@ compCmd.Arguments.Add(compFileArg);
 compCmd.Options.Add(compRevOpt);
 compCmd.Options.Add(regionStartOpt);
 compCmd.Options.Add(regionEndOpt);
+compCmd.Options.Add(cdsOpt);
 compCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(compFileArg)!;
     var rev = parseResult.GetValue(compRevOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(ComplementAnalyzer.Analyze(file, rev, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(ComplementAnalyzer.Analyze(file, rev, start, end, cds: cds));
 });
 rootCmd.Subcommands.Add(compCmd);
 
 // --- translate ---
 var transCmd = new Command("translate", "Translate DNA/RNA to protein");
 var transFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
-var transFrameOpt = new Option<int>("--frame", "-f") { DefaultValueFactory = _ => 0, Description = "Reading frame (0, 1, or 2)" };
+var transFrameOpt = new Option<int>("--frame", "-f") { DefaultValueFactory = _ => EnvInt("BRAIDKIT_FRAME", 1), Description = "Reading frame (1, 2, or 3) [env: BRAIDKIT_FRAME=1]" };
 var transAllOpt = new Option<bool>("--all-frames", "-a") { DefaultValueFactory = _ => false, Description = "Translate all 6 frames" };
 transCmd.Arguments.Add(transFileArg);
 transCmd.Options.Add(transFrameOpt);
 transCmd.Options.Add(transAllOpt);
 transCmd.Options.Add(regionStartOpt);
 transCmd.Options.Add(regionEndOpt);
+transCmd.Options.Add(cdsOpt);
 transCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(transFileArg)!;
-    var frame = parseResult.GetValue(transFrameOpt);
+    var frame = parseResult.GetValue(transFrameOpt) - 1;
     var all = parseResult.GetValue(transAllOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(TranslateAnalyzer.Analyze(file, frame, all, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(TranslateAnalyzer.Analyze(file, frame, all, start, end, cds: cds));
 });
 rootCmd.Subcommands.Add(transCmd);
 
@@ -476,31 +506,35 @@ orfCmd.Arguments.Add(orfFileArg);
 orfCmd.Options.Add(orfMinOpt);
 orfCmd.Options.Add(regionStartOpt);
 orfCmd.Options.Add(regionEndOpt);
+orfCmd.Options.Add(cdsOpt);
 orfCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(orfFileArg)!;
     var minLen = parseResult.GetValue(orfMinOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(OrfAnalyzer.Analyze(file, minLen, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(OrfAnalyzer.Analyze(file, minLen, start, end, cds: cds));
 });
 rootCmd.Subcommands.Add(orfCmd);
 
 // --- codon-usage ---
 var codonCmd = new Command("codon-usage", "Codon usage frequency and RSCU bias");
 var codonFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
-var codonFrameOpt = new Option<int>("--frame", "-f") { DefaultValueFactory = _ => 0, Description = "Reading frame (0, 1, or 2)" };
+var codonFrameOpt = new Option<int>("--frame", "-f") { DefaultValueFactory = _ => EnvInt("BRAIDKIT_FRAME", 1), Description = "Reading frame (1, 2, or 3) [env: BRAIDKIT_FRAME=1]" };
 codonCmd.Arguments.Add(codonFileArg);
 codonCmd.Options.Add(codonFrameOpt);
 codonCmd.Options.Add(regionStartOpt);
 codonCmd.Options.Add(regionEndOpt);
+codonCmd.Options.Add(cdsOpt);
 codonCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(codonFileArg)!;
-    var frame = parseResult.GetValue(codonFrameOpt);
+    var frame = parseResult.GetValue(codonFrameOpt) - 1;
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(CodonUsageAnalyzer.Analyze(file, frame, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(CodonUsageAnalyzer.Analyze(file, frame, start, end, cds: cds));
 });
 rootCmd.Subcommands.Add(codonCmd);
 
@@ -514,6 +548,7 @@ gcCmd.Options.Add(gcWinOpt);
 gcCmd.Options.Add(gcStepOpt);
 gcCmd.Options.Add(regionStartOpt);
 gcCmd.Options.Add(regionEndOpt);
+gcCmd.Options.Add(cdsOpt);
 gcCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(gcFileArg)!;
@@ -521,7 +556,8 @@ gcCmd.SetAction(parseResult =>
     var step = parseResult.GetValue(gcStepOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(GcProfileAnalyzer.Analyze(file, win, step, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(GcProfileAnalyzer.Analyze(file, win, step, start, end, cds: cds));
 });
 rootCmd.Subcommands.Add(gcCmd);
 
@@ -531,7 +567,7 @@ var searchSeqFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ
 var searchSeqPatternArg = new Argument<string>("pattern") { Description = "IUPAC pattern (e.g. ATG, ATR, NATG)" };
 var searchSeqRcOpt = new Option<bool>("--include-reverse", "-r") { DefaultValueFactory = _ => false, Description = "Also search reverse complement" };
 var searchSeqTranslateOpt = new Option<bool>("--translate", "-t") { DefaultValueFactory = _ => false, Description = "Search in translated protein (pattern = amino acid letters)" };
-var searchSeqFrameOpt = new Option<int>("--frame", "-f") { DefaultValueFactory = _ => 0, Description = "Reading frame for --translate (0, 1, or 2)" };
+var searchSeqFrameOpt = new Option<int>("--frame", "-f") { DefaultValueFactory = _ => EnvInt("BRAIDKIT_FRAME", 1), Description = "Reading frame for --translate (1, 2, or 3) [env: BRAIDKIT_FRAME=1]" };
 searchSeqCmd.Arguments.Add(searchSeqFileArg);
 searchSeqCmd.Arguments.Add(searchSeqPatternArg);
 searchSeqCmd.Options.Add(searchSeqRcOpt);
@@ -539,6 +575,7 @@ searchSeqCmd.Options.Add(searchSeqTranslateOpt);
 searchSeqCmd.Options.Add(searchSeqFrameOpt);
 searchSeqCmd.Options.Add(regionStartOpt);
 searchSeqCmd.Options.Add(regionEndOpt);
+searchSeqCmd.Options.Add(cdsOpt);
 searchSeqCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(searchSeqFileArg)!;
@@ -546,9 +583,10 @@ searchSeqCmd.SetAction(parseResult =>
     var rc = parseResult.GetValue(searchSeqRcOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
+    var cds = parseResult.GetValue(cdsOpt);
     var translate = parseResult.GetValue(searchSeqTranslateOpt);
-    var frame = parseResult.GetValue(searchSeqFrameOpt);
-    Console.WriteLine(SearchAnalyzer.Analyze(file, pattern, rc, start, end, translate, frame));
+    var frame = parseResult.GetValue(searchSeqFrameOpt) - 1;
+    Console.WriteLine(SearchAnalyzer.Analyze(file, pattern, rc, start, end, cds: cds, translate: translate, frame: frame));
 });
 rootCmd.Subcommands.Add(searchSeqCmd);
 
@@ -558,12 +596,14 @@ var fpFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file p
 fpCmd.Arguments.Add(fpFileArg);
 fpCmd.Options.Add(regionStartOpt);
 fpCmd.Options.Add(regionEndOpt);
+fpCmd.Options.Add(cdsOpt);
 fpCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(fpFileArg)!;
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(FingerprintAnalyzer.Analyze(file, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(FingerprintAnalyzer.Analyze(file, start, end, cds: cds));
 });
 rootCmd.Subcommands.Add(fpCmd);
 
@@ -581,6 +621,7 @@ msCmd.Options.Add(msMinStemOpt);
 msCmd.Options.Add(msTopOpt);
 msCmd.Options.Add(regionStartOpt);
 msCmd.Options.Add(regionEndOpt);
+msCmd.Options.Add(cdsOpt);
 msCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(msFileArg)!;
@@ -590,7 +631,8 @@ msCmd.SetAction(parseResult =>
     var topN = parseResult.GetValue(msTopOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(MorphStemAnalyzer.Analyze(file, vocab, minOcc, minStem, topN, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(MorphStemAnalyzer.Analyze(file, vocab, minOcc, minStem, topN, start, end, cds: cds));
 });
 rootCmd.Subcommands.Add(msCmd);
 
@@ -599,11 +641,14 @@ var sdCmd = new Command("seq-diff", "Compare two sequences and show differences"
 var sdFileAArg = new Argument<string>("file-a") { Description = "First FASTA/FASTQ file" };
 var sdFileBOpt = new Option<string?>("--file-b", "-b") { Description = "Second file (omit for self-comparison)" };
 var sdCtxOpt = new Option<int>("--context", "-c") { DefaultValueFactory = _ => 10, Description = "Context bases around differences" };
+var sdTransOpt = new Option<bool>("--translate", "-t") { DefaultValueFactory = _ => false, Description = "Compare translated protein sequences" };
 sdCmd.Arguments.Add(sdFileAArg);
 sdCmd.Options.Add(sdFileBOpt);
 sdCmd.Options.Add(sdCtxOpt);
+sdCmd.Options.Add(sdTransOpt);
 sdCmd.Options.Add(regionStartOpt);
 sdCmd.Options.Add(regionEndOpt);
+sdCmd.Options.Add(cdsOpt);
 sdCmd.SetAction(parseResult =>
 {
     var fileA = parseResult.GetValue(sdFileAArg)!;
@@ -611,7 +656,9 @@ sdCmd.SetAction(parseResult =>
     var ctx = parseResult.GetValue(sdCtxOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(SequenceDiffAnalyzer.Analyze(fileA, fileB, ctx, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    var translate = parseResult.GetValue(sdTransOpt);
+    Console.WriteLine(SequenceDiffAnalyzer.Analyze(fileA, fileB, ctx, start, end, cds, translate));
 });
 rootCmd.Subcommands.Add(sdCmd);
 
@@ -625,6 +672,7 @@ locCmd.Options.Add(locAaOpt);
 locCmd.Options.Add(locCtxOpt);
 locCmd.Options.Add(regionStartOpt);
 locCmd.Options.Add(regionEndOpt);
+locCmd.Options.Add(cdsOpt);
 locCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(locFileArg)!;
@@ -632,7 +680,8 @@ locCmd.SetAction(parseResult =>
     var ctx = parseResult.GetValue(locCtxOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(LocateAnalyzer.Analyze(file, aa, ctx, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(LocateAnalyzer.Analyze(file, aa, ctx, start, end, cds: cds));
 });
 rootCmd.Subcommands.Add(locCmd);
 
@@ -642,12 +691,14 @@ var rptFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file 
 rptCmd.Arguments.Add(rptFileArg);
 rptCmd.Options.Add(regionStartOpt);
 rptCmd.Options.Add(regionEndOpt);
+rptCmd.Options.Add(cdsOpt);
 rptCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(rptFileArg)!;
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(ReportAnalyzer.Analyze(file, start, end));
+    var cds = parseResult.GetValue(cdsOpt);
+    Console.WriteLine(ReportAnalyzer.Analyze(file, start, end, cds: cds));
 });
 rootCmd.Subcommands.Add(rptCmd);
 

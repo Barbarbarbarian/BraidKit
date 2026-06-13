@@ -17,21 +17,90 @@ public static class SequenceReader
         };
     }
 
-    public static IEnumerable<SequenceRecord> ReadRegion(string path, int start = 0, int end = 0)
+    public static IEnumerable<SequenceRecord> ReadRegion(string path, int start = 0, int end = 0, bool cds = false)
     {
         foreach (var rec in Read(path))
         {
+            var region = rec;
             if (start > 0 || end > 0)
             {
                 var s = start > 0 ? start : 1;
                 var e = end > 0 ? end : rec.Length;
-                yield return rec.Subsequence(s, e);
+                region = rec.Subsequence(s, e);
             }
-            else
+
+            if (cds && region.Type is SequenceType.DNA or SequenceType.RNA)
             {
-                yield return rec;
+                var cdsResult = DetectCds(region.Sequence);
+                if (cdsResult is not null)
+                {
+                    var (cdsStart, cdsEnd, cdsFrame) = cdsResult.Value;
+                    var cdsSeq = region.Sequence.AsSpan(cdsStart, cdsEnd - cdsStart + 1).ToArray();
+                    var totalOffset = (start > 0 ? start : 1) + cdsStart;
+                    region = new SequenceRecord(
+                        region.Header is not null
+                            ? $"{region.Header} [CDS frame +{cdsFrame + 1}, nt {totalOffset}-{totalOffset + cdsSeq.Length - 1}]"
+                            : null,
+                        cdsSeq, region.Qualities, region.Type, region.Strand, cdsFrame);
+                }
+            }
+
+            yield return region;
+        }
+    }
+
+    /// <summary>
+    /// Detect longest ORF in forward strand.
+    /// Returns (startIndex, endIndex, frame) or null if no ORF >= 100aa.
+    /// startIndex/endIndex are 0-based indices into the sequence.
+    /// </summary>
+    public static (int start, int end, int frame)? DetectCds(byte[] seq)
+    {
+        const int MIN_ORF_LEN = 300;
+        const byte A = 0, T = 1, G = 3;
+
+        int bestStart = 0, bestEnd = 0, bestFrame = 0, bestLen = 0;
+
+        for (int frame = 0; frame < 3; frame++)
+        {
+            int i = frame;
+            while (i + 3 <= seq.Length)
+            {
+                if (seq[i] == A && seq[i + 1] == T && seq[i + 2] == G)
+                {
+                    int orfStart = i;
+                    int j = i + 3;
+                    while (j + 3 <= seq.Length)
+                    {
+                        var b = seq[j];
+                        var b1 = seq[j + 1];
+                        var b2 = seq[j + 2];
+                        if (b == T && b1 == A && (b2 == A || b2 == G))
+                        { j += 3; break; }
+                        if (b == T && b1 == G && b2 == A)
+                        { j += 3; break; }
+                        j += 3;
+                    }
+                    int len = j - orfStart;
+                    if (len > bestLen)
+                    {
+                        bestLen = len;
+                        bestStart = orfStart;
+                        bestEnd = j - 1;
+                        bestFrame = frame;
+                    }
+                    i = j;
+                }
+                else
+                {
+                    i += 3;
+                }
             }
         }
+
+        if (bestLen >= MIN_ORF_LEN)
+            return (bestStart, bestEnd, bestFrame);
+        return null;
     }
 
     public static IEnumerable<SequenceRecord> ReadFromText(string text)

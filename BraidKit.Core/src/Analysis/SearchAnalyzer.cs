@@ -9,7 +9,7 @@ public static class SearchAnalyzer
 {
     private static readonly byte[][] IupacExpand = BuildIupacExpand();
 
-    public static string Analyze(string filePath, string pattern, bool includeReverse = false, int start = 0, int end = 0, bool translate = false, int frame = 0)
+    public static string Analyze(string filePath, string pattern, bool includeReverse = false, int start = 0, int end = 0, bool cds = false, bool translate = false, int frame = 0)
     {
         var err = ErrorResult.ValidateFile(filePath);
         if (err is not null) return err;
@@ -17,9 +17,9 @@ public static class SearchAnalyzer
         try
         {
             if (translate)
-                return AnalyzeProtein(filePath, pattern, frame, start, end);
+                return AnalyzeProtein(filePath, pattern, frame, start, end, cds);
 
-            var records = SequenceReader.ReadRegion(filePath, start, end);
+            var records = SequenceReader.ReadRegion(filePath, start, end, cds);
             var sb = new StringBuilder();
 
             var queryBytes = NucleotideHelper.Parse(pattern.ToUpperInvariant());
@@ -59,9 +59,9 @@ public static class SearchAnalyzer
         }
     }
 
-    private static string AnalyzeProtein(string filePath, string pattern, int frame, int start, int end)
+    private static string AnalyzeProtein(string filePath, string pattern, int frame, int start, int end, bool cds = false)
     {
-        var records = SequenceReader.ReadRegion(filePath, start, end);
+        var records = SequenceReader.ReadRegion(filePath, start, end, cds);
         var sb = new StringBuilder();
 
         var queryBytes = AminoAcidHelper.Parse(pattern.ToUpperInvariant());

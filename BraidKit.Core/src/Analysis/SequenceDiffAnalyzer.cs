@@ -8,14 +8,14 @@ namespace BraidKit.Core.Analysis;
 
 public static class SequenceDiffAnalyzer
 {
-    public static string Analyze(string fileA, string? fileB = null, int context = 10, int start = 0, int end = 0)
+    public static string Analyze(string fileA, string? fileB = null, int context = 10, int start = 0, int end = 0, bool cds = false, bool translate = false)
     {
         var err = ErrorResult.ValidateFile(fileA);
         if (err is not null) return err;
 
         try
         {
-            var recordsA = SequenceReader.ReadRegion(fileA, start, end).ToList();
+            var recordsA = SequenceReader.ReadRegion(fileA, start, end, cds).ToList();
             if (recordsA.Count == 0) return "Error: No sequences in first file.";
 
             if (fileB is not null)
@@ -25,7 +25,7 @@ public static class SequenceDiffAnalyzer
             }
 
             var recordsB = fileB is not null
-                ? SequenceReader.ReadRegion(fileB, start, end).ToList()
+                ? SequenceReader.ReadRegion(fileB, start, end, cds).ToList()
                 : recordsA;
 
             var sb = new StringBuilder();
@@ -40,6 +40,13 @@ public static class SequenceDiffAnalyzer
                 var seqB = recB.Sequence;
 
                 sb.AppendLine($"# Pair {p + 1}");
+
+                if (translate)
+                {
+                    seqA = TranslationTable.Translate(seqA);
+                    seqB = TranslationTable.Translate(seqB);
+                    sb.AppendLine($"  Protein diff (translated, {seqA.Length}aa vs {seqB.Length}aa)");
+                }
                 sb.AppendLine($"  A: {recA.Header ?? "seq-A"} ({seqA.Length:N0})");
                 sb.AppendLine($"  B: {recB.Header ?? "seq-B"} ({seqB.Length:N0})");
 
@@ -61,8 +68,9 @@ public static class SequenceDiffAnalyzer
                 var compareLen = Math.Min(seqA.Length, seqB.Length);
                 var identity = (1.0 - (double)totalDiffBases / compareLen) * 100;
 
+                var label = translate ? "residues" : "bases";
                 sb.AppendLine($"  Identity:  {identity:F2}%");
-                sb.AppendLine($"  Diff bases: {totalDiffBases:N0} in {diffs.Count} regions");
+                sb.AppendLine($"  Diff {label}: {totalDiffBases:N0} in {diffs.Count} regions");
                 sb.AppendLine();
 
                 var showDiffs = diffs.Count <= 50 ? diffs : diffs.Take(50).ToList();
@@ -73,11 +81,13 @@ public static class SequenceDiffAnalyzer
                 foreach (var d in showDiffs)
                 {
                     var startA = (int)d.Start;
-                    var contextStart = Math.Max(0, startA - context);
-                    var contextEnd = Math.Min(seqA.Length, startA + (int)d.Length + context);
+                    var ctxStart = Math.Max(0, startA - context);
+                    var ctxEndA = Math.Min(seqA.Length, startA + (int)d.Length + context);
+                    var ctxEndB = Math.Min(seqB.Length, startA + (int)d.Length + context);
 
-                    var ctxA = FormatContext(seqA, contextStart, startA, (int)d.Length, contextEnd, recA.Type);
-                    var ctxB = FormatContext(seqB, contextStart, startA, (int)d.Length, contextEnd, recB.Type);
+                    var dispType = translate ? SequenceType.Protein : recA.Type;
+                    var ctxA = FormatContext(seqA, ctxStart, startA, (int)d.Length, ctxEndA, dispType);
+                    var ctxB = FormatContext(seqB, ctxStart, startA, (int)d.Length, ctxEndB, dispType);
 
                     sb.AppendLine($"  {d.Start + 1,10}  {d.Length,6}  {d.Start + 1,8}  {d.Start + 1,8}");
                     sb.AppendLine($"  {"",10}  {"",6}  A: {ctxA}");

@@ -96,8 +96,9 @@ internal class SequenceTools
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("最大 n-gram 大小（默认 6）")] int maxN = 6,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(KmerAnalyzer.Analyze(filePath, maxN, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(KmerAnalyzer.Analyze(filePath, maxN, start, end, cds: cds));
 
     [McpServerTool]
     [Description("熵分析。归一化熵值、自适应分段、组成异常区域检测。")]
@@ -107,8 +108,9 @@ internal class SequenceTools
         [Description("步长（0=自动）")] int step = 0,
         [Description("编码方式: raw（原始值）, gc（GC bias）")] string encoding = "raw",
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(EntropyAnalyzer.Analyze(filePath, windowSize, step, encoding, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(EntropyAnalyzer.Analyze(filePath, windowSize, step, encoding, start, end, cds: cds));
 
     [McpServerTool]
     [Description("自相关与周期性检测。用于检测密码子周期(3bp)、核小体重复(~147bp)等。")]
@@ -117,16 +119,18 @@ internal class SequenceTools
         [Description("最大滞后值（默认 50）")] int maxLag = 50,
         [Description("编码方式: raw, gc, hydrophobicity")] string encoding = "raw",
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(AutocorrAnalyzer.Analyze(filePath, maxLag, encoding, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(AutocorrAnalyzer.Analyze(filePath, maxLag, encoding, start, end, cds: cds));
 
     [McpServerTool]
     [Description("游程长度分析。用于检测同聚物（poly-A 尾巴、单碱基串联重复等）。")]
     public string RunLength(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(RunLengthAnalyzer.Analyze(filePath, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(RunLengthAnalyzer.Analyze(filePath, start, end, cds: cds));
 
     [McpServerTool]
     [Description("重复序列检测。使用后缀数组检测串联重复、微卫星、SINE/LINE 等重复元件。")]
@@ -135,8 +139,9 @@ internal class SequenceTools
         [Description("最小重复长度（默认 10）")] int minLength = 10,
         [Description("显示前 N 个结果（默认 20）")] int topN = 20,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(RepeatsAnalyzer.Analyze(filePath, minLength, topN, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(RepeatsAnalyzer.Analyze(filePath, minLength, topN, start, end, cds: cds));
 
     [McpServerTool]
     [Description("逐点互信息分析。检测碱基/氨基酸之间的位置关联。支持多尺度分析。")]
@@ -147,8 +152,9 @@ internal class SequenceTools
         [Description("显示前 N 对（默认 20）")] int topN = 20,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
         [Description("区域结束（1-based，0=全序列）")] int end = 0,
-        [Description("BPE 词汇量（mode=bpe 时，默认 64）")] int bpeVocab = 64)
-        => McpOutput.Truncate(PmiAnalyzer.Analyze(filePath, windowSize, mode, topN, start, end, bpeVocab));
+        [Description("BPE 词汇量（mode=bpe 时，默认 64）")] int bpeVocab = 64,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(PmiAnalyzer.Analyze(filePath, windowSize, mode, topN, start, end, cds, bpeVocab));
 
     [McpServerTool]
     [Description("计算多条序列间的归一化压缩距离（NCD）矩阵。")]
@@ -178,8 +184,9 @@ internal class SequenceTools
         [Description("目标词汇量（默认 64）")] int vocabSize = 64,
         [Description("显示前 N 个结果（默认 20）")] int topN = 20,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(BpeAnalyzer.Analyze(filePath, vocabSize, topN, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(BpeAnalyzer.Analyze(filePath, vocabSize, topN, start, end, cds: cds));
 
     [McpServerTool]
     [Description("Dot Plot 比较。生成两条序列的二维相似度矩阵，可视化同源区域和重复结构。")]
@@ -198,8 +205,9 @@ internal class SequenceTools
         [Description("模式: lz78（短语字典）, lz77（回溯匹配）")] string mode = "lz78",
         [Description("显示前 N 个结果（默认 20）")] int topN = 20,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(LzAnalyzer.Analyze(filePath, mode, topN, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(LzAnalyzer.Analyze(filePath, mode, topN, start, end, cds: cds));
 
     [McpServerTool]
     [Description("小波变换多分辨率分析。检测不同尺度下的序列结构（等GC区、外显子边界等）。")]
@@ -209,8 +217,9 @@ internal class SequenceTools
         [Description("小波类型: haar, db4")] string wavelet = "haar",
         [Description("编码: raw, gc, hydrophobicity")] string encoding = "gc",
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(WaveletAnalyzer.Analyze(filePath, levels, wavelet, encoding, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(WaveletAnalyzer.Analyze(filePath, levels, wavelet, encoding, start, end, cds: cds));
 
     [McpServerTool]
     [Description("排列熵分析。度量基因组局部复杂度，对绝对值偏移不敏感。")]
@@ -218,8 +227,9 @@ internal class SequenceTools
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("最大阶数（默认 7）")] int maxOrder = 7,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(PermEntropyAnalyzer.Analyze(filePath, maxOrder, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(PermEntropyAnalyzer.Analyze(filePath, maxOrder, start, end, cds: cds));
 
     [McpServerTool]
     [Description("频谱熵与 1/f 噪声分析。区分周期性、随机性和结构化序列区域。")]
@@ -227,8 +237,9 @@ internal class SequenceTools
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("编码: raw, gc, hydrophobicity")] string encoding = "gc",
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(SpectralEntropyAnalyzer.Analyze(filePath, encoding, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(SpectralEntropyAnalyzer.Analyze(filePath, encoding, start, end, cds: cds));
 
     // ── Bio-specific tools ──
 
@@ -238,18 +249,20 @@ internal class SequenceTools
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("是否反向互补（默认 true）")] bool reverse = true,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(ComplementAnalyzer.Analyze(filePath, reverse, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(ComplementAnalyzer.Analyze(filePath, reverse, start, end, cds: cds));
 
     [McpServerTool]
     [Description("将 DNA/RNA 序列翻译为蛋白质。支持单框和六框翻译。")]
     public string Translate(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
-        [Description("阅读框（0/1/2）")] int frame = 0,
+        [Description("阅读框（1/2/3）")] int frame = 1,
         [Description("翻译全部 6 框")] bool allFrames = false,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(TranslateAnalyzer.Analyze(filePath, frame, allFrames, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(TranslateAnalyzer.Analyze(filePath, frame - 1, allFrames, start, end, cds: cds));
 
     [McpServerTool]
     [Description("查找开放阅读框（ORF）。扫描全部 6 个阅读框，寻找起始密码子到终止密码子之间的区域。")]
@@ -257,17 +270,19 @@ internal class SequenceTools
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("最小 ORF 长度（bp，默认 100）")] int minLength = 100,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(OrfAnalyzer.Analyze(filePath, minLength, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(OrfAnalyzer.Analyze(filePath, minLength, start, end, cds: cds));
 
     [McpServerTool]
     [Description("密码子使用频率表与 RSCU 偏倚分析。")]
     public string CodonUsage(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
-        [Description("阅读框（0/1/2）")] int frame = 0,
+        [Description("阅读框（1/2/3）")] int frame = 1,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(CodonUsageAnalyzer.Analyze(filePath, frame, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(CodonUsageAnalyzer.Analyze(filePath, frame - 1, start, end, cds: cds));
 
     [McpServerTool]
     [Description("GC 含量滑动窗口剖面。")]
@@ -276,8 +291,9 @@ internal class SequenceTools
         [Description("窗口大小（0=自动）")] int windowSize = 0,
         [Description("步长（0=自动）")] int step = 0,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(GcProfileAnalyzer.Analyze(filePath, windowSize, step, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(GcProfileAnalyzer.Analyze(filePath, windowSize, step, start, end, cds: cds));
 
     [McpServerTool]
     [Description("在序列中搜索 IUPAC 模式（支持模糊碱基：N=任意, R=A/G, Y=C/T 等）。translate=true 时在翻译后的蛋白质中搜索氨基酸模式。")]
@@ -288,16 +304,18 @@ internal class SequenceTools
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
         [Description("区域结束（1-based，0=全序列）")] int end = 0,
         [Description("在翻译后的蛋白质中搜索")] bool translate = false,
-        [Description("翻译阅读框（0/1/2），translate=true 时使用")] int frame = 0)
-        => McpOutput.Truncate(SearchAnalyzer.Analyze(filePath, pattern, includeReverse, start, end, translate, frame));
+        [Description("翻译阅读框（1/2/3），translate=true 时使用")] int frame = 1,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(SearchAnalyzer.Analyze(filePath, pattern, includeReverse, start, end, cds, translate, frame - 1));
 
     [McpServerTool]
     [Description("序列哈希指纹。用于去重和快速比对筛选。")]
     public string Fingerprint(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(FingerprintAnalyzer.Analyze(filePath, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(FingerprintAnalyzer.Analyze(filePath, start, end, cds: cds));
 
     [McpServerTool]
     [Description("词干-后缀分解。通过 BPE 分词后发现保守基序（stem）和可变区域（suffix），用于蛋白质结构域发现。")]
@@ -308,18 +326,21 @@ internal class SequenceTools
         [Description("最小 stem 长度（默认 2）")] int minStemLength = 2,
         [Description("显示前 N 个结果（默认 20）")] int topN = 20,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(MorphStemAnalyzer.Analyze(filePath, vocabSize, minOccurrence, minStemLength, topN, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(MorphStemAnalyzer.Analyze(filePath, vocabSize, minOccurrence, minStemLength, topN, start, end, cds));
 
     [McpServerTool]
-    [Description("序列差异检测。比较两条序列，显示差异区域及上下文。可用于变异位点检测、同源序列比较。")]
+    [Description("序列差异检测。比较两条序列，显示差异区域及上下文。可用于变异位点检测、同源序列比较。translate=true 时比较翻译后的蛋白序列。")]
     public string SeqDiff(
         [Description("第一条序列 FASTA/FASTQ 文件路径")] string fileA,
         [Description("第二条序列文件（省略则自比较）")] string? fileB = null,
         [Description("差异区域上下文碱基数（默认 10）")] int context = 10,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(SequenceDiffAnalyzer.Analyze(fileA, fileB, context, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false,
+        [Description("比较翻译后的蛋白质序列")] bool translate = false)
+        => McpOutput.Truncate(SequenceDiffAnalyzer.Analyze(fileA, fileB, context, start, end, cds, translate));
 
     [McpServerTool]
     [Description("定位氨基酸在 DNA/RNA 序列中的位置。自动寻找最长 ORF，显示目标氨基酸的密码子坐标和翻译上下文。")]
@@ -328,16 +349,18 @@ internal class SequenceTools
         [Description("氨基酸位置（1-based，在最长 ORF 的翻译产物中）")] int aminoAcidPosition,
         [Description("上下文密码子数（默认 5）")] int context = 5,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(LocateAnalyzer.Analyze(filePath, aminoAcidPosition, context, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(LocateAnalyzer.Analyze(filePath, aminoAcidPosition, context, start, end, cds: cds));
 
     [McpServerTool]
     [Description("一键生成序列综合分析报告。包含组成统计、GC 剖面、指纹、熵、密码子使用、ORF 等概览。")]
     public string Report(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(ReportAnalyzer.Analyze(filePath, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
+        => McpOutput.Truncate(ReportAnalyzer.Analyze(filePath, start, end, cds: cds));
 
     // ── Helpers ──
 

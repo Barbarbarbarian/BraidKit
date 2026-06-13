@@ -64,14 +64,14 @@ public static class CodonUsageAnalyzer
         return sb.ToString();
     }
 
-    public static string Analyze(string filePath, int frame = 0, int start = 0, int end = 0)
+    public static string Analyze(string filePath, int frame = 0, int start = 0, int end = 0, bool cds = false)
     {
         var err = ErrorResult.ValidateFile(filePath);
         if (err is not null) return err;
 
         try
         {
-            var records = SequenceReader.ReadRegion(filePath, start, end);
+            var records = SequenceReader.ReadRegion(filePath, start, end, cds);
             var sb = new StringBuilder();
 
             foreach (var record in records)

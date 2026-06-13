@@ -9,14 +9,14 @@ namespace BraidKit.Core.Analysis;
 public static class PmiAnalyzer
 {
     public static string Analyze(string filePath, int windowSize = 10, string mode = "single", int topN = 20,
-        int start = 0, int end = 0, int bpeVocab = 64)
+        int start = 0, int end = 0, bool cds = false, int bpeVocab = 64)
     {
         var err = ErrorResult.ValidateFile(filePath);
         if (err is not null) return err;
 
         try
         {
-            var records = SequenceReader.ReadRegion(filePath, start, end);
+            var records = SequenceReader.ReadRegion(filePath, start, end, cds);
             var sb = new StringBuilder();
 
             foreach (var record in records)

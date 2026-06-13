@@ -7,14 +7,14 @@ namespace BraidKit.Core.Analysis;
 
 public static class PermEntropyAnalyzer
 {
-    public static string Analyze(string filePath, int maxOrder = 7, int start = 0, int end = 0)
+    public static string Analyze(string filePath, int maxOrder = 7, int start = 0, int end = 0, bool cds = false)
     {
         var err = ErrorResult.ValidateFile(filePath);
         if (err is not null) return err;
 
         try
         {
-            var records = SequenceReader.ReadRegion(filePath, start, end);
+            var records = SequenceReader.ReadRegion(filePath, start, end, cds);
             var sb = new StringBuilder();
 
             foreach (var record in records)
