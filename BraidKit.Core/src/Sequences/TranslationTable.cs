@@ -57,6 +57,7 @@ public static class TranslationTable
 
     public static byte TranslateCodon(ReadOnlySpan<byte> codon)
     {
+        if (codon.Length < 3) return (byte)AminoAcid.Unknown;
         int idx = (codon[0] << 8) | (codon[1] << 4) | codon[2];
         return Standard[idx];
     }

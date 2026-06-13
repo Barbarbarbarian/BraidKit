@@ -97,8 +97,9 @@ internal class SequenceTools
         [Description("最大 n-gram 大小（默认 6）")] int maxN = 6,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
         [Description("区域结束（1-based，0=全序列）")] int end = 0,
-        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
-        => McpOutput.Truncate(KmerAnalyzer.Analyze(filePath, maxN, start, end, cds: cds));
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false,
+        [Description("翻译为蛋白质后再统计")] bool translate = false)
+        => McpOutput.Truncate(KmerAnalyzer.Analyze(filePath, maxN, start, end, cds: cds, translate: translate));
 
     [McpServerTool]
     [Description("熵分析。归一化熵值、自适应分段、组成异常区域检测。")]
@@ -195,8 +196,9 @@ internal class SequenceTools
         [Description("第二条序列文件（省略则自比较）")] string? fileB = null,
         [Description("滑动窗口大小（默认 100）")] int windowSize = 100,
         [Description("步长（默认 50）")] int stepSize = 50,
-        [Description("输出格式: ascii, data")] string format = "ascii")
-        => McpOutput.Truncate(DotPlotAnalyzer.Analyze(fileA, fileB, windowSize, stepSize, format));
+        [Description("输出格式: ascii, data")] string format = "ascii",
+        [Description("输出宽度（默认 60）")] int width = 60)
+        => McpOutput.Truncate(DotPlotAnalyzer.Analyze(fileA, fileB, windowSize, stepSize, format, width));
 
     [McpServerTool]
     [Description("LZ 字典分析。使用 LZ78/LZ77 分解发现序列重复元素词汇。")]

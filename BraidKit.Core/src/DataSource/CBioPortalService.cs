@@ -83,8 +83,6 @@ public sealed class CBioPortalService : ISequenceService
         ["kirp"] = "Kidney Renal Papillary Cell Carcinoma",
         ["lgg"] = "Lower Grade Glioma",
         ["lihc"] = "Liver Hepatocellular Carcinoma",
-        ["luad"] = "Lung Adenocarcinoma",
-        ["lusc"] = "Lung Squamous Cell Carcinoma",
         ["meso"] = "Mesothelioma",
         ["ov"] = "Ovarian Serous Cystadenocarcinoma",
         ["paad"] = "Pancreatic Adenocarcinoma",

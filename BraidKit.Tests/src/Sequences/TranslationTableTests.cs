@@ -43,4 +43,14 @@ public class TranslationTableTests
         byte[] codon = [(byte)Nucleotide.A, (byte)Nucleotide.T, (byte)Nucleotide.G];
         Assert.Equal((byte)AminoAcid.Met, TranslationTable.TranslateCodon(codon));
     }
+
+    [Fact]
+    public void TranslateCodon_ShortSpan_ReturnsUnknown()
+    {
+        // A partial codon (span < 3) must not throw; it resolves to Unknown, consistent with
+        // how the Standard table maps invalid/ambiguous codons.
+        Assert.Equal((byte)AminoAcid.Unknown, TranslationTable.TranslateCodon([]));
+        Assert.Equal((byte)AminoAcid.Unknown, TranslationTable.TranslateCodon([(byte)Nucleotide.A]));
+        Assert.Equal((byte)AminoAcid.Unknown, TranslationTable.TranslateCodon([(byte)Nucleotide.A, (byte)Nucleotide.T]));
+    }
 }

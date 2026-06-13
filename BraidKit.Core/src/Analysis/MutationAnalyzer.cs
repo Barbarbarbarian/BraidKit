@@ -80,7 +80,6 @@ public static class MutationAnalyzer
                 }
 
                 var (cdsStart, cdsEnd, cdsFrame) = cdsResult.Value;
-                var absCdsStart = cdsStart + regionStart;
 
                 // Parse "R175H" or "G12V"
                 if (!TryParseProtein(protein, out var refAa, out var codonNum, out var altAa))
@@ -102,7 +101,7 @@ public static class MutationAnalyzer
                 var actualAa = protSeq[codonNum - 1];
                 if (actualAa != refAa)
                 {
-                    var actualChar = actualAa < 23 ? AminoAcidHelper.GetChar(actualAa) : '?';
+                    var actualChar = AminoAcidHelper.GetChar(actualAa);
                     sb.AppendLine($"  Warning: expected {AminoAcidHelper.GetChar(refAa)} at codon {codonNum}, found {actualChar}");
                 }
 
@@ -218,7 +217,7 @@ public static class MutationAnalyzer
 
                 var codon = new byte[] { genome[codonStartInGenome], genome[codonStartInGenome + 1], genome[codonStartInGenome + 2] };
                 var originalAa = TranslationTable.TranslateCodon(codon);
-                var originalAaChar = originalAa < 23 ? AminoAcidHelper.GetChar(originalAa) : '?';
+                var originalAaChar = AminoAcidHelper.GetChar(originalAa);
 
                 var mutatedCodon = new byte[3];
                 Array.Copy(codon, mutatedCodon, 3);
@@ -240,7 +239,7 @@ public static class MutationAnalyzer
 
                 mutatedCodon[residueInCodon] = altByte;
                 var mutatedAa = TranslationTable.TranslateCodon(mutatedCodon);
-                var mutatedAaChar = mutatedAa < 23 ? AminoAcidHelper.GetChar(mutatedAa) : '?';
+                var mutatedAaChar = AminoAcidHelper.GetChar(mutatedAa);
 
                 var mutType = Classify(originalAa, mutatedAa);
                 var codonStr = NucleotideHelper.ToString(codon, record.Type);
@@ -272,6 +271,7 @@ public static class MutationAnalyzer
         while (numEnd < s.Length && char.IsDigit(s[numEnd])) numEnd++;
         if (numEnd == 1) return false;
         if (!int.TryParse(s.AsSpan(1, numEnd - 1), out codonNum)) return false;
+        if (numEnd >= s.Length) return false;   // no alt residue (e.g. "A12")
 
         var altChar = s[numEnd];
         if (altChar == '=') { altAa = refAa; return true; }

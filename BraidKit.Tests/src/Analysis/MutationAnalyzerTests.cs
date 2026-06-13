@@ -276,4 +276,14 @@ public class MutationAnalyzerTests : IDisposable
         Assert.Contains("nt 1-303 (303bp", result);
         Assert.DoesNotContain("nt 1-302", result);
     }
+
+    [Fact]
+    public void ByProtein_TruncatedChange_ReturnsFriendlyError()
+    {
+        // "A12" has no alt residue — previously threw IndexOutOfRange (caught -> exception
+        // dump); now TryParseProtein returns false and the user gets a clear message.
+        var result = MutationAnalyzer.AnalyzeByProtein(
+            Path.Combine(_tmpDir, "orf.fasta"), "TEST", "A12", cds: true);
+        Assert.Contains("invalid protein change", result);
+    }
 }

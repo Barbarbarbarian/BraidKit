@@ -24,14 +24,6 @@ public static class BraidKitConfig
         return null;
     }
 
-    private static long? GetInt64(string key)
-    {
-        EnsureLoaded();
-        if (_merged!.TryGetValue(key, out var val))
-            return val;
-        return null;
-    }
-
     private static void EnsureLoaded()
     {
         if (_merged is not null) return;
