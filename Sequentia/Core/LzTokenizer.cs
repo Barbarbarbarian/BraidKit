@@ -115,60 +115,40 @@ public static class LzTokenizer
         if (data.Length == 0)
             return new LzResult<byte> { Dictionary = dict, ParseSequence = parse };
 
-        var i = 0;
-        int currentIdx = data[0];
-        var buffer = new List<byte> { data[0] };
+        // Walk the trie incrementally: `node` is the trie node for the longest phrase matched
+        // so far. Extend while the next byte continues a known phrase; otherwise emit the
+        // current phrase, add (phrase + next) to the dictionary and trie, then restart from the
+        // root at the current byte. This is O(n) — the previous version re-walked the whole
+        // accumulated buffer on every byte (O(n²)).
+        var node = trie[0][data[0]];
 
-        for (i = 1; i < data.Length; i++)
+        for (var i = 1; i < data.Length; i++)
         {
             var next = data[i];
-            buffer.Add(next);
-
-            // Walk trie with buffer
-            var node = 0;
-            var found = false;
-            foreach (var b in buffer)
+            if (trie[node].TryGetValue(next, out var child))
             {
-                if (!trie[node].TryGetValue(b, out var child))
-                    break;
                 node = child;
-                if (nodeToDictIdx.TryGetValue(node, out var dictIdx) &&
-                    dictIdx < dict.Count && dict[dictIdx].Length == buffer.Count &&
-                    CollectionsMarshal.AsSpan(buffer).SequenceEqual(dict[dictIdx].AsSpan()))
-                {
-                    currentIdx = dictIdx;
-                    found = true;
-                    break;
-                }
+                continue;
             }
 
-            if (!found)
-            {
-                parse.Add(currentIdx);
-                var newPhrase = buffer.ToArray();
-                dict.Add(newPhrase);
+            parse.Add(nodeToDictIdx[node]);
 
-                // Add to trie
-                var trieNode = 0;
-                for (var k = 0; k < newPhrase.Length - 1; k++)
-                {
-                    trie[trieNode].TryGetValue(newPhrase[k], out trieNode);
-                }
-                var lastByte = newPhrase[^1];
-                if (!trie[trieNode].TryGetValue(lastByte, out var leaf))
-                {
-                    leaf = trie.Count;
-                    trie[trieNode][lastByte] = leaf;
-                    trie.Add(new Dictionary<byte, int>());
-                }
-                nodeToDictIdx[leaf] = dict.Count - 1;
+            // Register the new phrase (current phrase + next) in the trie and dictionary.
+            var newIdx = dict.Count;
+            child = trie.Count;
+            trie[node][next] = child;
+            trie.Add(new Dictionary<byte, int>());
+            nodeToDictIdx[child] = newIdx;
 
-                buffer.Clear();
-                buffer.Add(next);
-                currentIdx = next;
-            }
+            var prev = dict[nodeToDictIdx[node]];
+            var phrase = new byte[prev.Length + 1];
+            prev.AsSpan().CopyTo(phrase);
+            phrase[^1] = next;
+            dict.Add(phrase);
+
+            node = trie[0][next];
         }
-        parse.Add(currentIdx);
+        parse.Add(nodeToDictIdx[node]);
 
         return new LzResult<byte>
         {

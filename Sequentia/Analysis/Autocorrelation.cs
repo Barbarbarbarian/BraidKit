@@ -43,6 +43,11 @@ public static class Autocorrelation
         var values = new double[len];
         Array.Copy(autocorr, values, len);
 
+        // Need at least 3 values (lag 0 plus a neighbour on each side) to detect a peak; below
+        // that there is nothing to find, and returning early avoids mean = sum / 0 (NaN).
+        if (len < 3)
+            return new AutocorrResult { Peaks = [], Values = values };
+
         // Find peaks
         var n = len - 1;  // exclude lag 0
         var sum = 0.0;
