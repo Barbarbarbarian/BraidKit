@@ -93,6 +93,18 @@ Sequentia/         ← 向量化序列算法库（Brotli NCD、后缀数组等�
 - macOS ARM64 / Linux x64
 - `dotnet build` 即可，Sequentia 已纳入版本控制（无需额外配置）
 
+## 致谢
+
+BraidKit 依赖以下公共数据资源，它们的持续运营由全球纳税人和资助机构共同支持：
+
+- **NCBI** (GenBank、RefSeq) — 美国国立生物技术信息中心，由美国国家医学图书馆资助
+- **Ensembl** — 欧洲生物信息学研究所 (EMBL-EBI) 维护
+- **UniProt** — 由欧洲生物信息学研究所、瑞士生物信息学研究所、蛋白质信息资源 (PIR) 联合维护
+- **cBioPortal** — 纪念斯隆凯特琳癌症中心、纽约基因组中心等机构维护
+- **TCGA** (The Cancer Genome Atlas) — 由美国国家癌症研究所 (NCI) 和国家人类基因组研究所 (NHGRI) 资助
+
+BraidKit 本身是研究工具，而非数据来源。上述数据库才是真正的知识提供者。
+
 ## 许可
 
 MIT
