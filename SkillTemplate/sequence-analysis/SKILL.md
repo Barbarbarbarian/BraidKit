@@ -162,22 +162,3 @@ BraidKit-MCP 注册了全部工具的 MCP 接口。
 | `ref/report.md` | report |
 | `ref/data-sources.md` | search-seq, fetch-seq |
 | `ref/options.md` | 通用参数（--cds, --frame, --start/--end） |
-
-## 错误处理
-
-所有分析器不抛异常，返回错误字符串：
-
-```
-var err = ErrorResult.ValidateFile(filePath);
-if (err is not null) return err;  // file not found / invalid path
-
-try { ... }
-catch (Exception ex) { return ErrorResult.FromException(ex); }
-```
-
-## 翻译表
-
-`TranslationTable.Translate(ReadOnlySpan<byte>)` — frame 固定 offset 0，无 frame 参数。
-要不同 frame 需先切片序列再传。
-
-`TranslationTable.Standard` 数组 4096 元素，索引：`(b0 << 8) | (b1 << 4) | b2`。
