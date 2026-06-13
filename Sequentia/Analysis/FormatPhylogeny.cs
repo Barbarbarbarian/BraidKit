@@ -1,0 +1,130 @@
+namespace Sequentia.Analysis;
+
+/// <summary>
+/// Phylogenetic tree node.
+/// Leaf nodes have a Label; internal nodes have Children.
+/// </summary>
+public class PhylogenyNode
+{
+    public string? Label { get; init; }
+    public double BranchLength { get; init; }
+    public List<PhylogenyNode> Children { get; init; } = [];
+
+    public bool IsLeaf => Children.Count == 0;
+}
+
+/// <summary>
+/// Format phylogeny inference via UPGMA (Unweighted Pair Group Method
+/// with Arithmetic Mean) clustering on a distance matrix, with Newick
+/// format output.
+/// </summary>
+public static class FormatPhylogeny
+{
+    /// <summary>
+    /// Build a phylogenetic tree from a distance matrix using UPGMA clustering.
+    /// </summary>
+    public static PhylogenyNode BuildTree(double[,] distanceMatrix, string[] labels)
+    {
+        var n = distanceMatrix.GetLength(0);
+        if (n != labels.Length)
+            throw new ArgumentException("Matrix dimension must match label count.");
+
+        if (n == 0) return new PhylogenyNode { Label = "empty" };
+        if (n == 1) return new PhylogenyNode { Label = labels[0] };
+
+        // Active clusters: each is a PhylogenyNode with a size (leaf count)
+        var nodes = new PhylogenyNode[n];
+        var sizes = new int[n];
+        var active = new bool[n];
+        var dist = new double[n, n];
+
+        for (var i = 0; i < n; i++)
+        {
+            nodes[i] = new PhylogenyNode { Label = labels[i] };
+            sizes[i] = 1;
+            active[i] = true;
+            for (var j = 0; j < n; j++)
+                dist[i, j] = distanceMatrix[i, j];
+        }
+
+        var remaining = n;
+
+        while (remaining > 1)
+        {
+            // Find closest pair of active clusters
+            var minDist = double.MaxValue;
+            var minI = -1;
+            var minJ = -1;
+            for (var i = 0; i < n; i++)
+            {
+                if (!active[i]) continue;
+                for (var j = i + 1; j < n; j++)
+                {
+                    if (!active[j]) continue;
+                    if (dist[i, j] < minDist)
+                    {
+                        minDist = dist[i, j];
+                        minI = i;
+                        minJ = j;
+                    }
+                }
+            }
+
+            // Merge i and j into a new cluster
+            var newNode = new PhylogenyNode
+            {
+                Children = [nodes[minI], nodes[minJ]],
+                BranchLength = minDist / 2
+            };
+
+            // UPGMA: update distances from new cluster to all other active clusters
+            var sizeI = sizes[minI];
+            var sizeJ = sizes[minJ];
+            var totalSize = sizeI + sizeJ;
+
+            for (var k = 0; k < n; k++)
+            {
+                if (!active[k] || k == minI || k == minJ) continue;
+                dist[minI, k] = (sizeI * dist[minI, k] + sizeJ * dist[minJ, k]) / totalSize;
+                dist[k, minI] = dist[minI, k];
+            }
+
+            // Replace i with merged node, deactivate j
+            nodes[minI] = newNode;
+            sizes[minI] = totalSize;
+            active[minJ] = false;
+            remaining--;
+        }
+
+        // Find the last active cluster (the root)
+        for (var i = 0; i < n; i++)
+            if (active[i])
+                return nodes[i];
+
+        return nodes[0];
+    }
+
+    /// <summary>
+    /// Output the tree in Newick format: (A:0.1,(B:0.2,C:0.3):0.15);
+    /// Branch lengths represent half the UPGMA merge distance.
+    /// </summary>
+    public static string ToNewick(PhylogenyNode root)
+    {
+        if (root.IsLeaf)
+            return $"{EscapeLabel(root.Label)}:{root.BranchLength:F6}";
+
+        var children = string.Join(",", root.Children.Select(ToNewick));
+        return $"({children}):{root.BranchLength:F6}";
+    }
+
+    private static string EscapeLabel(string? label)
+    {
+        // Newick spec: labels can contain letters, digits, underscores.
+        // Spaces and special chars should be quoted or replaced.
+        if (string.IsNullOrEmpty(label)) return "_";
+        return label.Replace(' ', '_')
+                    .Replace("(", "[")
+                    .Replace(")", "]")
+                    .Replace(":", ".");
+    }
+}
