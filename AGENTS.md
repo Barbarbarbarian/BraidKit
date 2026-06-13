@@ -13,8 +13,8 @@ CLI 入口：`BraidKit.CLI/src/Program.cs`（System.CommandLine）
 
 ## Sequentia 依赖
 
-Sequentia 是到 `../BinToolkit/Sequentia` 的符号链接，不纳入 git。
-`.gitignore` 已排除。修改 Sequentia 内的代码需去 BinToolkit 仓库单独提交。
+Sequentia 已是 BraidKit 仓库内的实际文件（不再是符号链接）。
+修改 Sequentia 内的代码需去 BinToolkit 仓库改，然后运行 `./sync-sequentia.sh` 同步到 BraidKit，两个仓库分别提交。
 
 ## 架构要点
 
@@ -22,6 +22,7 @@ Sequentia 是到 `../BinToolkit/Sequentia` 的符号链接，不纳入 git。
 - `BraidKit.CLI/` — 唯一外部 NuGet: `System.CommandLine`
 - `BraidKit.MCP/` — MCP Server
 - 所有分析器是 `static class`，公共方法返回 `string`（markdown 输出）
+- 当前 23 个 Analyzer（含 MutationAnalyzer）
 
 ## Analyser 模式
 
@@ -52,6 +53,20 @@ public static class XxxAnalyzer
 
 `--cds` 对 DNA/RNA 序列生效，Protein 类型跳过。
 
+## NCD 实现
+
+Sequentia `Ncd.cs` 使用 BrotliStream（替代原有 ZLibStream/gzip），压缩级别 `CompressionLevel.Optimal`。
+对 30kb 基因组 NCD 分辨率从 ~1.0 提升至 0.69（近缘）到 0.99（远缘）。
+
+## validate-mutation
+
+`MutationAnalyzer` — 验证突变是否为真正的编码区突变。
+参考论文 PMID: 41278537。
+
+- 支持 MISSENSE / SYNONYMOUS / NONSENSE / NONCODING 分类
+- 坐标需要正确：`absCdsStart = cs + regionStart`（1-based），注意 off-by-one
+- 只支持 SNV，只检测最长 ORF
+
 ## 错误处理
 
 ```csharp
@@ -75,14 +90,13 @@ catch (Exception ex) { return ErrorResult.FromException(ex); }
 
 - xunit，单项目 `BraidKit.Tests/`
 - 85 测试，全部 fast（无集成/网络依赖）
-- 覆盖 22 分析器的大部分路径
+- 覆盖 23 分析器的大部分路径
 
 ## Gitignore 注意事项
 
 ```gitignore
 Samples/
 Samples/H5N1_study/
-Sequentia/
 ```
 
-新分析器需更新 `.gitignore` 中的 Sequentia 条目（已存在，无需重复添加）。
+Sequentia 已移出 gitignore（现在是仓库内的实际文件）。
