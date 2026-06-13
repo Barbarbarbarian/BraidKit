@@ -1,3 +1,4 @@
+using BraidKit.Core.Analysis;
 using BraidKit.Core.Sequences;
 
 namespace BraidKit.Core.IO;
@@ -31,50 +32,27 @@ public static class SequenceReader
 
             if (cds && region.Type is SequenceType.DNA or SequenceType.RNA)
             {
-                // Search both strands: an ORF found in the reverse complement is a minus-strand
-                // CDS on the original sequence. Take the longest complete CDS (forward wins ties).
-                // DetectCds itself stays forward-only — MutationAnalyzer relies on that for its
-                // forward codon math on sense-strand transcripts.
-                var fwd = DetectCds(region.Sequence);
-                var rcBytes = NucleotideHelper.GetReverseComplement(region.Sequence);
-                var rev = DetectCds(rcBytes);
+                // OrfFinder searches both strands and returns genome-coordinate ORFs in one call,
+                // so the reverse-complement / coordinate mapping lives there, not here.
+                var best = OrfFinder.FindAll(region.Sequence,
+                    new OrfOptions(MinLengthBp: 300, RequireStop: true, Strands: StrandSearch.Both))
+                    .FirstOrDefault();
 
-                int fwdLen = fwd is null ? -1 : fwd.Value.end - fwd.Value.start + 1;
-                int revLen = rev is null ? -1 : rev.Value.end - rev.Value.start + 1;
-
-                if (fwdLen >= 0 || revLen >= 0)
+                if (best is not null)
                 {
-                    var useReverse = revLen > fwdLen;
-                    var hit = useReverse ? rev!.Value : fwd!.Value;
-                    var (cdsStart, cdsEnd, cdsFrame) = hit;
-                    var source = useReverse ? rcBytes : region.Sequence;
-                    var cdsSeq = source.AsSpan(cdsStart, cdsEnd - cdsStart + 1).ToArray();
-                    // On the reverse case cdsSeq is read from the RC, so it is already 5'->3' sense.
+                    // Extract the sense-strand coding sequence (reverse-complement the genomic slice
+                    // for a minus-strand CDS so downstream translation reads 5'->3').
+                    var slice = region.Sequence.AsSpan(best.Start - 1, best.LengthBp).ToArray();
+                    var cdsSeq = best.Strand == '-'
+                        ? NucleotideHelper.GetReverseComplement(slice)
+                        : slice;
 
                     var totalOffset = start > 0 ? start : 1;
-                    int displayStart, displayEnd;
-                    char strand = region.Strand;
-                    if (useReverse)
-                    {
-                        // Map RC 0-based index k -> forward 1-based position (L - k) + region offset.
-                        // ATG sits at the lower RC coord (higher forward coord), stop at the higher
-                        // RC coord (lower forward coord); report Start <= End (genomic convention).
-                        int L = region.Sequence.Length;
-                        displayStart = (totalOffset - 1) + (L - cdsEnd);
-                        displayEnd = (totalOffset - 1) + (L - cdsStart);
-                        strand = region.Strand == '-' ? '+' : '-';
-                    }
-                    else
-                    {
-                        displayStart = totalOffset + cdsStart;
-                        displayEnd = totalOffset + cdsEnd;
-                    }
-
                     region = new SequenceRecord(
                         region.Header is not null
-                            ? $"{region.Header} [CDS frame {strand}{cdsFrame + 1}, nt {displayStart}-{displayEnd}]"
+                            ? $"{region.Header} [CDS frame {best.Strand}{best.Frame}, nt {totalOffset - 1 + best.Start}-{totalOffset - 1 + best.End}]"
                             : null,
-                        cdsSeq, region.Qualities, region.Type, strand, cdsFrame + 1);
+                        cdsSeq, region.Qualities, region.Type, best.Strand, best.Frame);
                 }
             }
 
@@ -83,64 +61,17 @@ public static class SequenceReader
     }
 
     /// <summary>
-    /// Detect longest ORF in forward strand.
-    /// Returns (startIndex, endIndex, frame) or null if no ORF >= 100aa.
-    /// startIndex/endIndex are 0-based indices into the sequence.
+    /// Detect the longest forward-strand ORF (complete, with an in-frame stop) of >= 300 bp.
+    /// Returns (startIndex, endIndex, frame) — 0-based indices into <paramref name="seq"/> — or null.
+    /// Thin wrapper over OrfFinder; kept for callers that want the forward-only CDS span
+    /// (e.g. MutationAnalyzer on a sense-strand transcript).
     /// </summary>
     public static (int start, int end, int frame)? DetectCds(byte[] seq)
     {
-        const int MIN_ORF_LEN = 300;
-        const byte A = 0, T = 1, G = 3;
-
-        int bestStart = 0, bestEnd = 0, bestFrame = 0, bestLen = 0;
-
-        for (int frame = 0; frame < 3; frame++)
-        {
-            int i = frame;
-            while (i + 3 <= seq.Length)
-            {
-                if (seq[i] == A && seq[i + 1] == T && seq[i + 2] == G)
-                {
-                    int orfStart = i;
-                    int j = i + 3;
-                    bool foundStop = false;
-                    while (j + 3 <= seq.Length)
-                    {
-                        var b = seq[j];
-                        var b1 = seq[j + 1];
-                        var b2 = seq[j + 2];
-                        if (b == T && b1 == A && (b2 == A || b2 == G))
-                        { j += 3; foundStop = true; break; }
-                        if (b == T && b1 == G && b2 == A)
-                        { j += 3; foundStop = true; break; }
-                        j += 3;
-                    }
-                    // Only complete ORFs (with an in-frame stop codon) are valid CDS candidates;
-                    // an ATG that runs off the end of the sequence without a stop is not a real
-                    // coding sequence and must not be reported/translated as one.
-                    if (foundStop)
-                    {
-                        int len = j - orfStart;
-                        if (len > bestLen)
-                        {
-                            bestLen = len;
-                            bestStart = orfStart;
-                            bestEnd = j - 1;
-                            bestFrame = frame;
-                        }
-                    }
-                    i = j;
-                }
-                else
-                {
-                    i += 3;
-                }
-            }
-        }
-
-        if (bestLen >= MIN_ORF_LEN)
-            return (bestStart, bestEnd, bestFrame);
-        return null;
+        var best = OrfFinder.FindAll(seq,
+            new OrfOptions(MinLengthBp: 300, RequireStop: true, Strands: StrandSearch.Forward))
+            .FirstOrDefault();
+        return best is null ? null : (best.Start - 1, best.End - 1, best.Frame - 1);
     }
 
     public static IEnumerable<SequenceRecord> ReadFromText(string text)

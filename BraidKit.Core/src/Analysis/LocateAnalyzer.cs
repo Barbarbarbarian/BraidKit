@@ -7,9 +7,6 @@ namespace BraidKit.Core.Analysis;
 
 public static class LocateAnalyzer
 {
-    private const byte START_CODON = (byte)AminoAcid.Met;
-    private const byte STOP_CODON = (byte)AminoAcid.Stop;
-
     public static string Analyze(string filePath, int aminoAcidPos, int context = 5, int start = 0, int end = 0, bool cds = false)
     {
         var err = ErrorResult.ValidateFile(filePath);
@@ -112,46 +109,9 @@ public static class LocateAnalyzer
 
     private static (int offset, int codonCount)? FindBestOrf(ReadOnlySpan<byte> seq)
     {
-        int bestOffset = 0, bestCount = 0;
-
-        for (int frame = 0; frame < 3; frame++)
-        {
-            var offset = frame;
-            var codonCount = (seq.Length - offset) / 3;
-            int orfStart = -1;
-
-            for (int i = 0; i < codonCount; i++)
-            {
-                var idx = offset + i * 3;
-                var aa = TranslationTable.TranslateCodon(seq.Slice(idx, 3));
-
-                if (aa == START_CODON && orfStart == -1)
-                    orfStart = i;
-                else if (aa == STOP_CODON && orfStart != -1)
-                {
-                    var len = i - orfStart + 1;
-                    if (len > bestCount)
-                    {
-                        bestCount = len;
-                        bestOffset = offset + orfStart * 3;
-                    }
-                    orfStart = -1;
-                }
-            }
-
-            if (orfStart != -1)
-            {
-                var len = codonCount - orfStart;
-                if (len > bestCount)
-                {
-                    bestCount = len;
-                    bestOffset = offset + orfStart * 3;
-                }
-            }
-        }
-
-        if (bestCount >= 33)
-            return (bestOffset, bestCount);
-        return null;
+        var best = OrfFinder.FindAll(seq,
+            new OrfOptions(MinLengthBp: 99, RequireStop: false, Strands: StrandSearch.Forward))
+            .FirstOrDefault();
+        return best is null ? null : (best.Start - 1, best.LengthBp / 3);
     }
 }
