@@ -9,6 +9,9 @@ public sealed class SequenceRecord
     public char Strand { get; }
     public int Frame { get; }
 
+    /// <summary>Genetic code to translate under (GenBank /transl_table= or a --table override). Null = Standard.</summary>
+    public GeneticCode? GeneticCode { get; }
+
     public int Length => Sequence.Length;
 
     public SequenceRecord(
@@ -17,7 +20,8 @@ public sealed class SequenceRecord
         byte[]? qualities = null,
         SequenceType type = SequenceType.Unknown,
         char strand = '+',
-        int frame = 0)
+        int frame = 0,
+        GeneticCode? geneticCode = null)
     {
         Header = header;
         Sequence = sequence;
@@ -25,6 +29,7 @@ public sealed class SequenceRecord
         Type = type;
         Strand = strand;
         Frame = frame;
+        GeneticCode = geneticCode;
     }
 
     public double[] ToNumeric(NumericEncoding encoding) =>
@@ -44,7 +49,8 @@ public sealed class SequenceRecord
             qual,
             Type,
             Strand,
-            Frame);
+            Frame,
+            GeneticCode);
     }
 }
 

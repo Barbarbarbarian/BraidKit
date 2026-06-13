@@ -481,9 +481,11 @@ var transCmd = new Command("translate", "Translate DNA/RNA to protein");
 var transFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
 var transFrameOpt = new Option<int>("--frame", "-f") { DefaultValueFactory = _ => EnvInt("BRAIDKIT_FRAME", 1), Description = "Reading frame (1, 2, or 3) [env: BRAIDKIT_FRAME=1]" };
 var transAllOpt = new Option<bool>("--all-frames", "-a") { DefaultValueFactory = _ => false, Description = "Translate all 6 frames" };
+var transTableOpt = new Option<int>("--table") { DefaultValueFactory = _ => 0, Description = "NCBI genetic-code table (1=standard, 2=vertebrate mito). 0 = auto (GenBank /transl_table= or standard)" };
 transCmd.Arguments.Add(transFileArg);
 transCmd.Options.Add(transFrameOpt);
 transCmd.Options.Add(transAllOpt);
+transCmd.Options.Add(transTableOpt);
 transCmd.Options.Add(regionStartOpt);
 transCmd.Options.Add(regionEndOpt);
 transCmd.Options.Add(cdsOpt);
@@ -495,7 +497,8 @@ transCmd.SetAction(parseResult =>
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
     var cds = parseResult.GetValue(cdsOpt);
-    Console.WriteLine(TranslateAnalyzer.Analyze(file, frame, all, start, end, cds: cds));
+    var table = parseResult.GetValue(transTableOpt);
+    Console.WriteLine(TranslateAnalyzer.Analyze(file, frame, all, start, end, cds: cds, table: table));
 });
 rootCmd.Subcommands.Add(transCmd);
 

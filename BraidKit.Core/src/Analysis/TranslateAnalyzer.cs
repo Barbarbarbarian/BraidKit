@@ -7,14 +7,17 @@ namespace BraidKit.Core.Analysis;
 
 public static class TranslateAnalyzer
 {
-    public static string Analyze(string filePath, int frame = 0, bool allFrames = false, int start = 0, int end = 0, bool cds = false)
+    public static string Analyze(string filePath, int frame = 0, bool allFrames = false, int start = 0, int end = 0, bool cds = false, int table = 0)
     {
         var err = ErrorResult.ValidateFile(filePath);
         if (err is not null) return err;
 
+        // --table N override; otherwise each record's own code (e.g. GenBank /transl_table=) is used.
+        var forced = table > 0 ? GeneticCode.FromNcbiTable(table) : null;
+
         try
         {
-            var records = SequenceReader.ReadRegion(filePath, start, end, cds);
+            var records = SequenceReader.ReadRegion(filePath, start, end, cds, forced);
             var sb = new StringBuilder();
 
             foreach (var record in records)
@@ -29,24 +32,21 @@ public static class TranslateAnalyzer
                 sb.AppendLine($"Length: {record.Length:N0}");
                 sb.AppendLine();
 
+                var code = forced ?? record.GeneticCode;
+
                 if (allFrames)
                 {
                     for (int f = 0; f < 3; f++)
-                    {
-                        TranslateFrame(sb, record, f, '+');
-                    }
+                        TranslateFrame(sb, record, f, '+', code);
 
                     var rc = NucleotideHelper.GetReverseComplement(record.Sequence);
-                    var rcRecord = new SequenceRecord(
-                        record.Header, rc, type: record.Type);
+                    var rcRecord = new SequenceRecord(record.Header, rc, type: record.Type);
                     for (int f = 0; f < 3; f++)
-                    {
-                        TranslateFrame(sb, rcRecord, f, '-');
-                    }
+                        TranslateFrame(sb, rcRecord, f, '-', code);
                 }
                 else
                 {
-                    TranslateFrame(sb, record, frame, '+');
+                    TranslateFrame(sb, record, frame, '+', code);
                 }
 
                 sb.AppendLine();
@@ -60,7 +60,7 @@ public static class TranslateAnalyzer
         }
     }
 
-    private static void TranslateFrame(StringBuilder sb, SequenceRecord record, int frame, char strand)
+    private static void TranslateFrame(StringBuilder sb, SequenceRecord record, int frame, char strand, GeneticCode? code)
     {
         var offset = frame;
         var codonCount = (record.Length - offset) / 3;
@@ -75,7 +75,7 @@ public static class TranslateAnalyzer
         {
             var idx = offset + i * 3;
             var codonSpan = record.Sequence.AsSpan(idx, 3);
-            protein[i] = TranslationTable.TranslateCodon(codonSpan);
+            protein[i] = TranslationTable.TranslateCodon(codonSpan, code);
             codons[i] = NucleotideHelper.ToString(codonSpan, record.Type);
 
             if (protein[i] == (byte)AminoAcid.Stop) stopCount++;

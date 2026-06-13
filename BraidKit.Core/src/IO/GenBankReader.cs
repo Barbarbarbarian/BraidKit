@@ -171,6 +171,14 @@ public static class GenBankReader
             rec.Type = type;
         }
 
+        // Genetic code: take /transl_table= from the first CDS feature that has it.
+        foreach (var f in rec.Features)
+            if (f.Type == "CDS" && f.Qualifiers.TryGetValue("transl_table", out var tt) && int.TryParse(tt, out var n))
+            {
+                rec.TranslTable = n;
+                break;
+            }
+
         return rec;
     }
 

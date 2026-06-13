@@ -19,8 +19,12 @@ public sealed class GenBankRecord
     public SequenceType Type { get; set; }
     public List<GenBankFeature> Features { get; set; } = [];
 
+    /// <summary>NCBI translation-table number from the first CDS /transl_table= qualifier, if any.</summary>
+    public int? TranslTable { get; set; }
+
     public SequenceRecord ToSequenceRecord() =>
-        new(Header, Sequence, type: Type);
+        new(Header, Sequence, type: Type,
+            geneticCode: TranslTable.HasValue ? GeneticCode.FromNcbiTable(TranslTable.Value) : null);
 
     public string Header =>
         $"{Accession ?? Locus ?? "unknown"} {Definition ?? ""}".Trim();

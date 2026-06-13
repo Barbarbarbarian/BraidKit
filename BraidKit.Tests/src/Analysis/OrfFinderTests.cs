@@ -64,4 +64,22 @@ public class OrfFinderTests
         Assert.Contains(orfs, o => o.Strand == '+');
         Assert.Contains(orfs, o => o.Strand == '-');
     }
+
+    [Fact]
+    public void GeneticCode_ChangesStopDetection()
+    {
+        // ATG GCA GCA GCA TGA GCA GCA GCA TAA : under Standard, TGA=Stop -> ORF ends at TGA (15bp).
+        // Under Vertebrate Mitochondrial, TGA=Trp -> ORF runs on to TAA (27bp). The code must
+        // affect BOTH stop detection (which ORF is found) and the translated protein.
+        var seq = NucleotideHelper.Parse("ATGGCAGCAGCATGAGCAGCAGCATAA");
+
+        var std = OrfFinder.FindAll(seq, new OrfOptions(MinLengthBp: 6, RequireStop: true,
+            Strands: StrandSearch.Forward, GeneticCode: GeneticCode.Standard)).MaxBy(o => o.LengthBp)!;
+        var mito = OrfFinder.FindAll(seq, new OrfOptions(MinLengthBp: 6, RequireStop: true,
+            Strands: StrandSearch.Forward, GeneticCode: GeneticCode.VertebrateMitochondrial)).MaxBy(o => o.LengthBp)!;
+
+        Assert.Equal(15, std.LengthBp);    // M A A A Stop
+        Assert.Equal(27, mito.LengthBp);   // M A A A W A A A Stop
+        Assert.Equal((byte)AminoAcid.Trp, mito.Protein[4]);   // the TGA, read as Trp under table 2
+    }
 }

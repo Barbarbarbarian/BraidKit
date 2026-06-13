@@ -18,7 +18,7 @@ public static class SequenceReader
         };
     }
 
-    public static IEnumerable<SequenceRecord> ReadRegion(string path, int start = 0, int end = 0, bool cds = false)
+    public static IEnumerable<SequenceRecord> ReadRegion(string path, int start = 0, int end = 0, bool cds = false, GeneticCode? geneticCode = null)
     {
         foreach (var rec in Read(path))
         {
@@ -32,10 +32,10 @@ public static class SequenceReader
 
             if (cds && region.Type is SequenceType.DNA or SequenceType.RNA)
             {
-                // OrfFinder searches both strands and returns genome-coordinate ORFs in one call,
-                // so the reverse-complement / coordinate mapping lives there, not here.
+                // CLI override wins over the record's own code (e.g. GenBank /transl_table=).
+                var code = geneticCode ?? region.GeneticCode;
                 var best = OrfFinder.FindAll(region.Sequence,
-                    new OrfOptions(MinLengthBp: 300, RequireStop: true, Strands: StrandSearch.Both))
+                    new OrfOptions(MinLengthBp: 300, RequireStop: true, Strands: StrandSearch.Both, GeneticCode: code))
                     .FirstOrDefault();
 
                 if (best is not null)
@@ -52,7 +52,7 @@ public static class SequenceReader
                         region.Header is not null
                             ? $"{region.Header} [CDS frame {best.Strand}{best.Frame}, nt {totalOffset - 1 + best.Start}-{totalOffset - 1 + best.End}]"
                             : null,
-                        cdsSeq, region.Qualities, region.Type, best.Strand, best.Frame);
+                        cdsSeq, region.Qualities, region.Type, best.Strand, best.Frame, code);
                 }
             }
 

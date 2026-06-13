@@ -55,21 +55,31 @@ public static class TranslationTable
         Set("CGU", AminoAcid.Arg); Set("CGC", AminoAcid.Arg); Set("CGA", AminoAcid.Arg); Set("CGG", AminoAcid.Arg);
     }
 
-    public static byte TranslateCodon(ReadOnlySpan<byte> codon)
+    /// <summary>The Standard code's lookup table, exposed so <see cref="GeneticCode"/> can clone/override it.</summary>
+    internal static byte[] StandardTable => Standard;
+
+    public static byte TranslateCodon(ReadOnlySpan<byte> codon) => TranslateCodon(codon, null);
+
+    /// <param name="code">Genetic code to translate under; <c>null</c> (default) = Standard.</param>
+    public static byte TranslateCodon(ReadOnlySpan<byte> codon, GeneticCode? code)
     {
         if (codon.Length < 3) return (byte)AminoAcid.Unknown;
-        int idx = (codon[0] << 8) | (codon[1] << 4) | codon[2];
-        return Standard[idx];
+        var table = code is not null ? code.Table : Standard;
+        return table[(codon[0] << 8) | (codon[1] << 4) | codon[2]];
     }
 
-    public static byte[] Translate(ReadOnlySpan<byte> dnaSequence)
+    public static byte[] Translate(ReadOnlySpan<byte> dnaSequence) => Translate(dnaSequence, null);
+
+    /// <param name="code">Genetic code to translate under; <c>null</c> (default) = Standard.</param>
+    public static byte[] Translate(ReadOnlySpan<byte> dnaSequence, GeneticCode? code)
     {
         int proteinLength = dnaSequence.Length / 3;
         var result = new byte[proteinLength];
+        var table = code is not null ? code.Table : Standard;
         for (int i = 0; i < proteinLength; i++)
         {
             int idx = i * 3;
-            result[i] = Standard[(dnaSequence[idx] << 8) | (dnaSequence[idx + 1] << 4) | dnaSequence[idx + 2]];
+            result[i] = table[(dnaSequence[idx] << 8) | (dnaSequence[idx + 1] << 4) | dnaSequence[idx + 2]];
         }
         return result;
     }

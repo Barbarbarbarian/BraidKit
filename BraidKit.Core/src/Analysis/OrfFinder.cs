@@ -7,7 +7,8 @@ public enum StrandSearch { Forward, Reverse, Both }
 public sealed record OrfOptions(
     int MinLengthBp = 100,
     bool RequireStop = false,
-    StrandSearch Strands = StrandSearch.Both);
+    StrandSearch Strands = StrandSearch.Both,
+    GeneticCode? GeneticCode = null);
 
 /// <summary>
 /// One open reading frame, in absolute (forward-strand) 1-based genomic coordinates. Strand is
@@ -62,7 +63,9 @@ public static class OrfFinder
 
             for (var c = 0; c < codonCount; c++)
             {
-                var aa = TranslationTable.TranslateCodon(oriented.Slice(offset + c * 3, 3));
+                // The genetic code governs BOTH stop-codon detection (which ORFs are found) AND
+                // the translated protein, so it must thread into TranslateCodon here.
+                var aa = TranslationTable.TranslateCodon(oriented.Slice(offset + c * 3, 3), opts.GeneticCode);
 
                 // Accumulate the current ORF's amino acids as we walk.
                 if (orfStartCodon != -1) protein.Add(aa);
