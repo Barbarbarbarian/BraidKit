@@ -108,22 +108,27 @@ public static class OrfAnalyzer
         var codonCount = (seq.Length - offset) / 3;
 
         int orfStart = -1;
+        var protein = new List<byte>();   // aa of the current ORF, accumulated during the scan
 
         for (int i = 0; i < codonCount; i++)
         {
             var idx = offset + i * 3;
             var aa = TranslationTable.TranslateCodon(seq.Slice(idx, 3));
 
+            // Accumulate the current ORF's amino acids as we walk — avoids a second pass
+            // calling Translate over the whole ORF span just to recompute the same codons.
+            if (orfStart != -1) protein.Add(aa);
             if (aa == START_CODON && orfStart == -1)
             {
                 orfStart = i;
+                protein.Clear();
+                protein.Add(aa);
             }
             else if (aa == STOP_CODON && orfStart != -1)
             {
                 var orfLength = (i - orfStart + 1) * 3;
                 if (orfLength >= minLength)
                 {
-                    var protein = TranslationTable.Translate(seq.Slice(offset + orfStart * 3, orfLength));
                     var posStart = offset + orfStart * 3 + 1;
                     var posEnd = offset + (i + 1) * 3;
 
@@ -145,18 +150,19 @@ public static class OrfAnalyzer
                         Start: posStart,
                         End: posEnd,
                         Length: orfLength,
-                        Protein: protein));
+                        Protein: protein.ToArray()));
                 }
                 orfStart = -1;
+                protein.Clear();
             }
         }
 
+        // Trailing ORF with no in-frame stop (runs to the end of the frame).
         if (orfStart != -1)
         {
             var orfLength = (codonCount - orfStart) * 3;
             if (orfLength >= minLength)
             {
-                var protein = TranslationTable.Translate(seq.Slice(offset + orfStart * 3, orfLength));
                 var posStart = offset + orfStart * 3 + 1;
                 var posEnd = offset + codonCount * 3;
 
@@ -175,7 +181,7 @@ public static class OrfAnalyzer
                     Start: posStart,
                     End: posEnd,
                     Length: orfLength,
-                    Protein: protein));
+                    Protein: protein.ToArray()));
             }
         }
     }

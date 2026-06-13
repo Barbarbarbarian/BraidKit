@@ -29,12 +29,12 @@ public static class KmerAnalyzer
                         protein, type: SequenceType.Protein);
                     sb.AppendLine($"Length: {protein.Length:N0} aa");
                     sb.AppendLine();
-                    AppendNgramResults(sb, protein, SequenceType.Protein, maxN);
+                    var pCurve = NgramAnalyzer.ConditionalEntropyCurve<byte>(protein, maxN);
+                    AppendNgramResults(sb, protein, SequenceType.Protein, maxN, pCurve);
                     sb.AppendLine();
                     sb.AppendLine("--- Conditional Entropy Curve ---");
                     sb.AppendLine("  n   H(n)      ΔH(n)");
                     sb.AppendLine("  --  --------  --------");
-                    var pCurve = NgramAnalyzer.ConditionalEntropyCurve<byte>(protein, maxN);
                     var pH = 0.0;
                     for (int n = 1; n <= maxN; n++)
                     {
@@ -49,14 +49,14 @@ public static class KmerAnalyzer
                 sb.AppendLine($"Length: {record.Length:N0} {GetTypeLabel(record.Type)}");
                 sb.AppendLine();
 
-                AppendNgramResults(sb, record.Sequence, record.Type, maxN);
+                var curve = NgramAnalyzer.ConditionalEntropyCurve<byte>(record.Sequence, maxN);
+                AppendNgramResults(sb, record.Sequence, record.Type, maxN, curve);
 
                 sb.AppendLine();
                 sb.AppendLine("--- Conditional Entropy Curve ---");
                 sb.AppendLine("  n   H(n)      ΔH(n)");
                 sb.AppendLine("  --  --------  --------");
 
-                var curve = NgramAnalyzer.ConditionalEntropyCurve<byte>(record.Sequence, maxN);
                 var h = 0.0;
                 for (int n = 1; n <= maxN; n++)
                 {
@@ -75,12 +75,11 @@ public static class KmerAnalyzer
         }
     }
 
-    private static void AppendNgramResults(StringBuilder sb, ReadOnlySpan<byte> data, SequenceType type, int maxN)
+    private static void AppendNgramResults(StringBuilder sb, ReadOnlySpan<byte> data, SequenceType type, int maxN, ConditionalEntropyCurve[] curve)
     {
         sb.AppendLine("  n   Entropy    Cond.H   Hapax%   Top10%   Zipf-α   Zipf-R²  Coverage");
         sb.AppendLine("  --  --------   ------   ------   ------   -------   --------  --------");
 
-        var curve = NgramAnalyzer.ConditionalEntropyCurve<byte>(data, maxN);
         for (int n = 1; n <= maxN; n++)
         {
             var profile = NgramAnalyzer.Analyze<byte>(data, n);
