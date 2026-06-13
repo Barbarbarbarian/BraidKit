@@ -66,10 +66,10 @@ public static class SequenceReader
     /// Thin wrapper over OrfFinder; kept for callers that want the forward-only CDS span
     /// (e.g. MutationAnalyzer on a sense-strand transcript).
     /// </summary>
-    public static (int start, int end, int frame)? DetectCds(byte[] seq)
+    public static (int start, int end, int frame)? DetectCds(byte[] seq, GeneticCode? code = null)
     {
         var best = OrfFinder.FindAll(seq,
-            new OrfOptions(MinLengthBp: 300, RequireStop: true, Strands: StrandSearch.Forward))
+            new OrfOptions(MinLengthBp: 300, RequireStop: true, Strands: StrandSearch.Forward, GeneticCode: code))
             .FirstOrDefault();
         return best is null ? null : (best.Start - 1, best.End - 1, best.Frame - 1);
     }

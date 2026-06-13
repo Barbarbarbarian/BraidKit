@@ -10,7 +10,7 @@ public static class OrfAnalyzer
     public static string AnalyzeFromRecord(SequenceRecord record, int minLength = 100)
     {
         var allOrfs = OrfFinder.FindAll(record.Sequence,
-            new OrfOptions(MinLengthBp: minLength, RequireStop: false, Strands: StrandSearch.Both));
+            new OrfOptions(MinLengthBp: minLength, RequireStop: false, Strands: StrandSearch.Both, GeneticCode: record.GeneticCode));
 
         if (allOrfs.Count == 0) return "  No ORFs found.\n";
 
@@ -21,14 +21,16 @@ public static class OrfAnalyzer
         return sb.ToString();
     }
 
-    public static string Analyze(string filePath, int minLength = 100, int start = 0, int end = 0, bool cds = false)
+    public static string Analyze(string filePath, int minLength = 100, int start = 0, int end = 0, bool cds = false, int table = 0)
     {
         var err = ErrorResult.ValidateFile(filePath);
         if (err is not null) return err;
 
+        var forced = table > 0 ? GeneticCode.FromNcbiTable(table) : null;
+
         try
         {
-            var records = SequenceReader.ReadRegion(filePath, start, end, cds);
+            var records = SequenceReader.ReadRegion(filePath, start, end, cds, forced);
             var sb = new StringBuilder();
 
             foreach (var record in records)
@@ -44,7 +46,7 @@ public static class OrfAnalyzer
                 sb.AppendLine();
 
                 var allOrfs = OrfFinder.FindAll(record.Sequence,
-                    new OrfOptions(MinLengthBp: minLength, RequireStop: false, Strands: StrandSearch.Both));
+                    new OrfOptions(MinLengthBp: minLength, RequireStop: false, Strands: StrandSearch.Both, GeneticCode: forced ?? record.GeneticCode));
 
                 sb.AppendLine($"Total ORFs found: {allOrfs.Count}");
                 sb.AppendLine();

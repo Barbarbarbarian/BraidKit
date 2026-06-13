@@ -8,10 +8,12 @@ namespace BraidKit.Core.Analysis;
 public static class MutationAnalyzer
 {
     public static string Analyze(string filePath, int[] positions, char[] refs, char[] alts,
-        int start = 0, int end = 0, bool cds = false)
+        int start = 0, int end = 0, bool cds = false, int table = 0)
     {
         var err = ErrorResult.ValidateFile(filePath);
         if (err is not null) return err;
+
+        var forced = table > 0 ? GeneticCode.FromNcbiTable(table) : null;
 
         try
         {
@@ -26,7 +28,7 @@ public static class MutationAnalyzer
             sb.AppendLine(new string('-', 60));
             sb.AppendLine();
 
-            RunValidation(sb, records, positions, refs, alts, start > 0 ? start : 1, cds);
+            RunValidation(sb, records, positions, refs, alts, start > 0 ? start : 1, cds, forced);
             return sb.ToString();
         }
         catch (Exception ex)
@@ -36,10 +38,12 @@ public static class MutationAnalyzer
     }
 
     public static string AnalyzeByProtein(string filePath, string gene, string protein,
-        int start = 0, int end = 0, bool cds = false)
+        int start = 0, int end = 0, bool cds = false, int table = 0)
     {
         var err = ErrorResult.ValidateFile(filePath);
         if (err is not null) return err;
+
+        var forced = table > 0 ? GeneticCode.FromNcbiTable(table) : null;
 
         try
         {
@@ -71,8 +75,9 @@ public static class MutationAnalyzer
 
                 var genome = record.Sequence;
                 var regionStart = start > 0 ? start : 1;
+                var code = forced ?? record.GeneticCode;
 
-                var cdsResult = SequenceReader.DetectCds(genome);
+                var cdsResult = SequenceReader.DetectCds(genome, code);
                 if (cdsResult is null)
                 {
                     sb.AppendLine($"  No CDS found (ORF >= 300bp). Cannot resolve protein change.\n");
@@ -91,7 +96,7 @@ public static class MutationAnalyzer
                 // Translate CDS to protein
                 // CDS span includes the terminal stop (DetectCds guarantees one); translate
                 // everything but the stop so protSeq holds only real residues.
-                var protSeq = TranslationTable.Translate(genome.AsSpan(cdsStart, cdsEnd - cdsStart + 1 - 3));
+                var protSeq = TranslationTable.Translate(genome.AsSpan(cdsStart, cdsEnd - cdsStart + 1 - 3), code);
 
                 if (codonNum < 1 || codonNum > protSeq.Length)
                 {
@@ -111,7 +116,7 @@ public static class MutationAnalyzer
                 var codon = new byte[] { genome[codonStart], genome[codonStart + 1], genome[codonStart + 2] };
 
                 // Find single-base change(s) that produce the target AA
-                var changes = FindChanges(codon, altAa);
+                var changes = FindChanges(codon, altAa, code);
                 if (changes.Count == 0)
                 {
                     var c = AminoAcidHelper.GetChar;
@@ -128,7 +133,7 @@ public static class MutationAnalyzer
                 sb.AppendLine($"  Resolved: {gene} {protein} → nt {genomePos} {refChar}>{altChar}");
                 sb.AppendLine();
 
-                RunValidation(sb, [record], [genomePos], [refChar], [altChar], regionStart, true);
+                RunValidation(sb, [record], [genomePos], [refChar], [altChar], regionStart, true, forced);
             }
 
             return sb.ToString();
@@ -142,11 +147,12 @@ public static class MutationAnalyzer
     // ── Shared validation engine ──
 
     private static void RunValidation(StringBuilder sb, List<SequenceRecord> records,
-        int[] positions, char[] refs, char[] alts, int regionStart, bool cds)
+        int[] positions, char[] refs, char[] alts, int regionStart, bool cds, GeneticCode? forcedCode = null)
     {
         foreach (var record in records)
         {
             var genome = record.Sequence;
+            var code = forcedCode ?? record.GeneticCode;
             var header = record.Header ?? "seq";
 
             sb.AppendLine($"  Transcript: {header}");
@@ -155,7 +161,7 @@ public static class MutationAnalyzer
             (int cs, int ce, int cf)? cdsResult = null;
             if (cds)
             {
-                cdsResult = SequenceReader.DetectCds(genome);
+                cdsResult = SequenceReader.DetectCds(genome, code);
                 if (cdsResult is not null)
                 {
                     var (cs, ce, cf) = cdsResult.Value;
@@ -217,7 +223,7 @@ public static class MutationAnalyzer
                 }
 
                 var codon = new byte[] { genome[codonStartInGenome], genome[codonStartInGenome + 1], genome[codonStartInGenome + 2] };
-                var originalAa = TranslationTable.TranslateCodon(codon);
+                var originalAa = TranslationTable.TranslateCodon(codon, code);
                 var originalAaChar = AminoAcidHelper.GetChar(originalAa);
 
                 var mutatedCodon = new byte[3];
@@ -239,7 +245,7 @@ public static class MutationAnalyzer
                 }
 
                 mutatedCodon[residueInCodon] = altByte;
-                var mutatedAa = TranslationTable.TranslateCodon(mutatedCodon);
+                var mutatedAa = TranslationTable.TranslateCodon(mutatedCodon, code);
                 var mutatedAaChar = AminoAcidHelper.GetChar(mutatedAa);
 
                 var mutType = Classify(originalAa, mutatedAa);
@@ -280,7 +286,7 @@ public static class MutationAnalyzer
         return altAa != byte.MaxValue;
     }
 
-    private static List<(int posInCodon, byte refBase, byte altBase)> FindChanges(byte[] codon, byte targetAa)
+    private static List<(int posInCodon, byte refBase, byte altBase)> FindChanges(byte[] codon, byte targetAa, GeneticCode? code)
     {
         var bases = new byte[] { 0, 1, 2, 3 };
         var results = new List<(int, byte, byte)>();
@@ -293,7 +299,7 @@ public static class MutationAnalyzer
                 if (alt == original) continue;
                 var test = new byte[] { codon[0], codon[1], codon[2] };
                 test[p] = alt;
-                if (TranslationTable.TranslateCodon(test) == targetAa)
+                if (TranslationTable.TranslateCodon(test, code) == targetAa)
                     results.Add((p, original, alt));
             }
         }

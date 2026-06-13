@@ -490,11 +490,11 @@ var transCmd = new Command("translate", "Translate DNA/RNA to protein");
 var transFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
 var transFrameOpt = new Option<int>("--frame", "-f") { DefaultValueFactory = _ => EnvInt("BRAIDKIT_FRAME", 1), Description = "Reading frame (1, 2, or 3) [env: BRAIDKIT_FRAME=1]" };
 var transAllOpt = new Option<bool>("--all-frames", "-a") { DefaultValueFactory = _ => false, Description = "Translate all 6 frames" };
-var transTableOpt = new Option<int>("--table") { DefaultValueFactory = _ => 0, Description = "NCBI genetic-code table (1=standard, 2=vertebrate mito). 0 = auto (GenBank /transl_table= or standard)" };
+var tableOpt = new Option<int>("--table") { DefaultValueFactory = _ => 0, Description = "NCBI genetic-code table (1=standard, 2=vertebrate mito). 0 = auto (GenBank /transl_table= or standard)" };
 transCmd.Arguments.Add(transFileArg);
 transCmd.Options.Add(transFrameOpt);
 transCmd.Options.Add(transAllOpt);
-transCmd.Options.Add(transTableOpt);
+transCmd.Options.Add(tableOpt);
 transCmd.Options.Add(regionStartOpt);
 transCmd.Options.Add(regionEndOpt);
 transCmd.Options.Add(cdsOpt);
@@ -506,7 +506,7 @@ transCmd.SetAction(parseResult =>
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
     var cds = parseResult.GetValue(cdsOpt);
-    var table = parseResult.GetValue(transTableOpt);
+    var table = parseResult.GetValue(tableOpt);
     Console.WriteLine(TranslateAnalyzer.Analyze(file, frame, all, start, end, cds: cds, table: table));
 });
 rootCmd.Subcommands.Add(transCmd);
@@ -517,6 +517,7 @@ var orfFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file 
 var orfMinOpt = new Option<int>("--min-length", "-l") { DefaultValueFactory = _ => 100, Description = "Minimum ORF length in bp" };
 orfCmd.Arguments.Add(orfFileArg);
 orfCmd.Options.Add(orfMinOpt);
+orfCmd.Options.Add(tableOpt);
 orfCmd.Options.Add(regionStartOpt);
 orfCmd.Options.Add(regionEndOpt);
 orfCmd.Options.Add(cdsOpt);
@@ -527,7 +528,8 @@ orfCmd.SetAction(parseResult =>
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
     var cds = parseResult.GetValue(cdsOpt);
-    Console.WriteLine(OrfAnalyzer.Analyze(file, minLen, start, end, cds: cds));
+    var table = parseResult.GetValue(tableOpt);
+    Console.WriteLine(OrfAnalyzer.Analyze(file, minLen, start, end, cds: cds, table: table));
 });
 rootCmd.Subcommands.Add(orfCmd);
 
@@ -732,6 +734,7 @@ mutCmd.Options.Add(mutProteinOpt);
 mutCmd.Options.Add(regionStartOpt);
 mutCmd.Options.Add(regionEndOpt);
 mutCmd.Options.Add(cdsOpt);
+mutCmd.Options.Add(tableOpt);
 mutCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(mutFileArg)!;
@@ -743,14 +746,15 @@ mutCmd.SetAction(parseResult =>
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
     var cds = parseResult.GetValue(cdsOpt);
+    var table = parseResult.GetValue(tableOpt);
 
     if (gene is not null && protein is not null)
     {
-        Console.WriteLine(MutationAnalyzer.AnalyzeByProtein(file, gene, protein, start, end, cds));
+        Console.WriteLine(MutationAnalyzer.AnalyzeByProtein(file, gene, protein, start, end, cds, table));
     }
     else if (pos > 0 && r is { Length: 1 } && a is { Length: 1 })
     {
-        Console.WriteLine(MutationAnalyzer.Analyze(file, [pos], [r[0]], [a[0]], start, end, cds));
+        Console.WriteLine(MutationAnalyzer.Analyze(file, [pos], [r[0]], [a[0]], start, end, cds, table));
     }
     else
     {

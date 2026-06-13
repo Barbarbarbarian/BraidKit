@@ -285,8 +285,9 @@ internal class SequenceTools
         [Description("最小 ORF 长度（bp，默认 100）")] int minLength = 100,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
         [Description("区域结束（1-based，0=全序列）")] int end = 0,
-        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
-        => McpOutput.Truncate(OrfAnalyzer.Analyze(filePath, minLength, start, end, cds: cds));
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false,
+        [Description("NCBI 遗传密码表（1=标准，2=脊椎动物线粒体）。0=自动")] int table = 0)
+        => McpOutput.Truncate(OrfAnalyzer.Analyze(filePath, minLength, start, end, cds: cds, table: table));
 
     [McpServerTool]
     [Description("密码子使用频率表与 RSCU 偏倚分析。")]
@@ -387,12 +388,13 @@ internal class SequenceTools
         [Description("蛋白变化（如 R175H, G12V），与 gene 配合使用")] string? proteinChange = null,
         [Description("自动检测编码区")] bool cds = false,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("NCBI 遗传密码表（1=标准，2=脊椎动物线粒体）。0=自动")] int table = 0)
     {
         if (gene is not null && proteinChange is not null)
-            return McpOutput.Truncate(MutationAnalyzer.AnalyzeByProtein(filePath, gene, proteinChange, start, end, cds));
+            return McpOutput.Truncate(MutationAnalyzer.AnalyzeByProtein(filePath, gene, proteinChange, start, end, cds, table));
         if (position > 0 && referenceBase is { Length: 1 } && alternateBase is { Length: 1 })
-            return McpOutput.Truncate(MutationAnalyzer.Analyze(filePath, [position], [referenceBase[0]], [alternateBase[0]], start, end, cds));
+            return McpOutput.Truncate(MutationAnalyzer.Analyze(filePath, [position], [referenceBase[0]], [alternateBase[0]], start, end, cds, table));
         return "需要提供 (--position + --referenceBase + --alternateBase) 或 (--gene + --proteinChange)。";
     }
 
