@@ -7,14 +7,16 @@ namespace BraidKit.Core.Analysis;
 
 public static class CodonUsageAnalyzer
 {
-    public static string Analyze(string filePath, int frame = 0, int start = 0, int end = 0, bool cds = false)
+    public static string Analyze(string filePath, int frame = 0, int start = 0, int end = 0, bool cds = false, int table = 0)
     {
         var err = ErrorResult.ValidateFile(filePath);
         if (err is not null) return err;
 
+        var forced = table > 0 ? GeneticCode.FromNcbiTable(table) : null;
+
         try
         {
-            var records = SequenceReader.ReadRegion(filePath, start, end, cds);
+            var records = SequenceReader.ReadRegion(filePath, start, end, cds, forced);
             var sb = new StringBuilder();
 
             foreach (var record in records)
@@ -29,6 +31,7 @@ public static class CodonUsageAnalyzer
                 sb.AppendLine($"Length: {record.Length:N0}  Frame: {frame}");
                 sb.AppendLine();
 
+                var code = forced ?? record.GeneticCode;
                 var offset = frame;
                 var codonCount = (record.Length - offset) / 3;
                 var counts = new int[64];
@@ -67,7 +70,7 @@ public static class CodonUsageAnalyzer
                     var b2 = (byte)(i % 4);
 
                     var codonSpan = new[] { bases[b0], bases[b1], bases[b2] }.AsSpan();
-                    var aa = TranslationTable.TranslateCodon(codonSpan);
+                    var aa = TranslationTable.TranslateCodon(codonSpan, code);
                     var codonStr = $"{baseChars[b0]}{baseChars[b1]}{baseChars[b2]}";
 
                     if (!aaGroups.ContainsKey(aa))

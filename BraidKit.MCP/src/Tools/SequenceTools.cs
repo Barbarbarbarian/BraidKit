@@ -303,8 +303,9 @@ internal class SequenceTools
         [Description("阅读框（1/2/3）")] int frame = 1,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
         [Description("区域结束（1-based，0=全序列）")] int end = 0,
-        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
-        => McpOutput.Truncate(CodonUsageAnalyzer.Analyze(filePath, frame - 1, start, end, cds: cds));
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false,
+        [Description("NCBI 遗传密码表（1=标准，2=脊椎动物线粒体）。0=自动")] int table = 0)
+        => McpOutput.Truncate(CodonUsageAnalyzer.Analyze(filePath, frame - 1, start, end, cds: cds, table: table));
 
     [McpServerTool]
     [Description("GC 含量滑动窗口剖面。")]

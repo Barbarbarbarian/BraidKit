@@ -542,6 +542,7 @@ codonCmd.Options.Add(codonFrameOpt);
 codonCmd.Options.Add(regionStartOpt);
 codonCmd.Options.Add(regionEndOpt);
 codonCmd.Options.Add(cdsOpt);
+codonCmd.Options.Add(tableOpt);
 codonCmd.SetAction(parseResult =>
 {
     var file = parseResult.GetValue(codonFileArg)!;
@@ -549,7 +550,8 @@ codonCmd.SetAction(parseResult =>
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
     var cds = parseResult.GetValue(cdsOpt);
-    Console.WriteLine(CodonUsageAnalyzer.Analyze(file, frame, start, end, cds: cds));
+    var table = parseResult.GetValue(tableOpt);
+    Console.WriteLine(CodonUsageAnalyzer.Analyze(file, frame, start, end, cds: cds, table: table));
 });
 rootCmd.Subcommands.Add(codonCmd);
 
