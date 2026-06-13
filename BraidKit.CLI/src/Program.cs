@@ -300,9 +300,9 @@ phyloCmd.Options.Add(phyloMetricOpt);
 phyloCmd.SetAction(parseResult =>
 {
     var files = parseResult.GetValue(phyloFilesArg)!;
-    var method = parseResult.GetValue(phyloMethodOpt);
+    var method = parseResult.GetValue(phyloMethodOpt) ?? "ncd";
     var k = parseResult.GetValue(phyloKOpt);
-    var metric = parseResult.GetValue(phyloMetricOpt);
+    var metric = parseResult.GetValue(phyloMetricOpt) ?? "js";
     Console.WriteLine(PhylogenyAnalyzer.Analyze(files, method, k, metric));
 });
 rootCmd.Subcommands.Add(phyloCmd);

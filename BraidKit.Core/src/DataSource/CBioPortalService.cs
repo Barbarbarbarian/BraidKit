@@ -103,7 +103,9 @@ public sealed class CBioPortalService : ISequenceService
     public CBioPortalService(HttpClient http)
     {
         _http = http;
-        _http.Timeout = TimeSpan.FromSeconds(30);
+        // Do NOT mutate the injected client's Timeout — it may be shared (e.g. the MCP host's
+        // singleton, which all four services use). A per-search timeout is applied via
+        // CancellationToken in SearchAsync instead.
     }
 
     public async Task<SeqSearchResult> SearchAsync(SeqSearchRequest request)
@@ -116,9 +118,12 @@ public sealed class CBioPortalService : ISequenceService
 
         try
         {
+            // Per-search timeout (do not mutate the shared HttpClient's Timeout).
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
             // Step 1: look up entrezGeneId for the gene
             var geneUrl = $"{BaseUrl}/genes/{Uri.EscapeDataString(gene)}";
-            var geneLookup = await _http.GetFromJsonAsync(geneUrl, CBioPortalJsonContext.Default.GeneLookup);
+            var geneLookup = await _http.GetFromJsonAsync(geneUrl, CBioPortalJsonContext.Default.GeneLookup, timeout.Token);
             if (geneLookup is null)
                 return new SeqSearchResult { Records = [], TotalCount = 0, Query = request.Query, Database = DatabaseName };
 
@@ -126,7 +131,7 @@ public sealed class CBioPortalService : ISequenceService
 
             // Step 2: find mutation profile
             var profilesUrl = $"{BaseUrl}/studies/{studyId}/molecular-profiles";
-            var profiles = await _http.GetFromJsonAsync(profilesUrl, CBioPortalJsonContext.Default.ListMolecularProfile);
+            var profiles = await _http.GetFromJsonAsync(profilesUrl, CBioPortalJsonContext.Default.ListMolecularProfile, timeout.Token);
             if (profiles is null)
                 return new SeqSearchResult { Records = results, TotalCount = 0, Query = request.Query, Database = DatabaseName };
 
@@ -148,7 +153,7 @@ public sealed class CBioPortalService : ISequenceService
             var mutUrl = $"{BaseUrl}/molecular-profiles/{mutProfile.MolecularProfileId}/mutations" +
                          $"?entrezGeneId={entrezId}&sampleListId={sampleListId}" +
                          $"&projection=SUMMARY";
-            var mutations = await _http.GetFromJsonAsync(mutUrl, CBioPortalJsonContext.Default.ListMutationRecord);
+            var mutations = await _http.GetFromJsonAsync(mutUrl, CBioPortalJsonContext.Default.ListMutationRecord, timeout.Token);
 
             if (mutations is null || mutations.Count == 0)
             {
