@@ -31,17 +31,50 @@ public static class SequenceReader
 
             if (cds && region.Type is SequenceType.DNA or SequenceType.RNA)
             {
-                var cdsResult = DetectCds(region.Sequence);
-                if (cdsResult is not null)
+                // Search both strands: an ORF found in the reverse complement is a minus-strand
+                // CDS on the original sequence. Take the longest complete CDS (forward wins ties).
+                // DetectCds itself stays forward-only — MutationAnalyzer relies on that for its
+                // forward codon math on sense-strand transcripts.
+                var fwd = DetectCds(region.Sequence);
+                var rcBytes = NucleotideHelper.GetReverseComplement(region.Sequence);
+                var rev = DetectCds(rcBytes);
+
+                int fwdLen = fwd is null ? -1 : fwd.Value.end - fwd.Value.start + 1;
+                int revLen = rev is null ? -1 : rev.Value.end - rev.Value.start + 1;
+
+                if (fwdLen >= 0 || revLen >= 0)
                 {
-                    var (cdsStart, cdsEnd, cdsFrame) = cdsResult.Value;
-                    var cdsSeq = region.Sequence.AsSpan(cdsStart, cdsEnd - cdsStart + 1).ToArray();
-                    var totalOffset = (start > 0 ? start : 1) + cdsStart;
+                    var useReverse = revLen > fwdLen;
+                    var hit = useReverse ? rev!.Value : fwd!.Value;
+                    var (cdsStart, cdsEnd, cdsFrame) = hit;
+                    var source = useReverse ? rcBytes : region.Sequence;
+                    var cdsSeq = source.AsSpan(cdsStart, cdsEnd - cdsStart + 1).ToArray();
+                    // On the reverse case cdsSeq is read from the RC, so it is already 5'->3' sense.
+
+                    var totalOffset = start > 0 ? start : 1;
+                    int displayStart, displayEnd;
+                    char strand = region.Strand;
+                    if (useReverse)
+                    {
+                        // Map RC 0-based index k -> forward 1-based position (L - k) + region offset.
+                        // ATG sits at the lower RC coord (higher forward coord), stop at the higher
+                        // RC coord (lower forward coord); report Start <= End (genomic convention).
+                        int L = region.Sequence.Length;
+                        displayStart = (totalOffset - 1) + (L - cdsEnd);
+                        displayEnd = (totalOffset - 1) + (L - cdsStart);
+                        strand = region.Strand == '-' ? '+' : '-';
+                    }
+                    else
+                    {
+                        displayStart = totalOffset + cdsStart;
+                        displayEnd = totalOffset + cdsEnd;
+                    }
+
                     region = new SequenceRecord(
                         region.Header is not null
-                            ? $"{region.Header} [CDS frame +{cdsFrame + 1}, nt {totalOffset}-{totalOffset + cdsSeq.Length - 1}]"
+                            ? $"{region.Header} [CDS frame {strand}{cdsFrame + 1}, nt {displayStart}-{displayEnd}]"
                             : null,
-                        cdsSeq, region.Qualities, region.Type, region.Strand, cdsFrame);
+                        cdsSeq, region.Qualities, region.Type, strand, cdsFrame + 1);
                 }
             }
 

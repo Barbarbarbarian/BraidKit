@@ -105,3 +105,28 @@ public class CBioPortalServiceTests
         Assert.Equal(5, res.Records.Count);
     }
 }
+
+public class EnsemblServiceTests
+{
+    private static HttpClient MakeClient(string body) =>
+        new(new StubHandler(_ => (HttpStatusCode.OK, body)));
+
+    [Fact]
+    public async Task FetchSequence_NumericVersion_AppendedToAccession()
+    {
+        var svc = new EnsemblService(MakeClient("""{"id":"ENSG1","seq":"ACGT","version":4}"""));
+        var rec = await svc.FetchSequenceAsync("ENSG1");
+        Assert.NotNull(rec);
+        Assert.Equal("ENSG1.4", rec!.Accession);
+    }
+
+    [Fact]
+    public async Task FetchSequence_StringVersion_DoesNotThrow_AndFallsBack()
+    {
+        // version as a string used to throw via GetInt32(); now it is ignored (falls back to null).
+        var svc = new EnsemblService(MakeClient("""{"id":"ENSG1","seq":"ACGT","version":"4"}"""));
+        var rec = await svc.FetchSequenceAsync("ENSG1");
+        Assert.NotNull(rec);
+        Assert.Equal("ENSG1", rec!.Accession);   // no ".version" suffix
+    }
+}

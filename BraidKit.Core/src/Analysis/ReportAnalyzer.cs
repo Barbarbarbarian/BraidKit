@@ -115,19 +115,26 @@ public static class ReportAnalyzer
 
     private static string EntropyLine(SequenceRecord record)
     {
-        var signal = record.Type == SequenceType.DNA
-            ? record.ToNumeric(NumericEncoding.GCBias)
-            : NumericEncoder.Encode(record.Sequence, record.Type, NumericEncoding.RawNumeric);
+        // Composition entropy over the native alphabet (4 nt / 20 aa). Ambiguous / unknown /
+        // gap symbols are excluded so normalization by log2(alphabetSize) is meaningful.
+        // (Previously DNA used the 2-state GCBias signal normalized by log2(4) — capped at
+        // 50% — and RNA/Protein used raw byte codes, which could exceed 100%.)
+        int alphabetSize = record.Type == SequenceType.Protein ? 20 : 4;
 
-        var alphabetSize = record.Type == SequenceType.Protein ? 20 : 4;
+        var counts = new Dictionary<byte, int>();
+        int n = 0;
+        foreach (var b in record.Sequence)
+        {
+            if (b >= alphabetSize) continue;   // skip ambiguous / unknown / gap
+            counts.TryGetValue(b, out var c);
+            counts[b] = c + 1;
+            n++;
+        }
+
         var hMax = Math.Log2(alphabetSize);
-
-        var counts = new Dictionary<double, int>();
-        foreach (var v in signal) { counts.TryGetValue(v, out var c); counts[v] = c + 1; }
-        var n = (double)signal.Length;
         var entropy = 0.0;
-        foreach (var count in counts.Values) { var p = count / n; entropy -= p * Math.Log2(p); }
-
+        if (n > 0)
+            foreach (var count in counts.Values) { var p = (double)count / n; entropy -= p * Math.Log2(p); }
         var norm = entropy / hMax * 100;
 
         var curve = Sequentia.Analysis.NgramAnalyzer.ConditionalEntropyCurve<byte>(record.Sequence, 4);

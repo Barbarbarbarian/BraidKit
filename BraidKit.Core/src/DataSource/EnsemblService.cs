@@ -93,7 +93,10 @@ public sealed class EnsemblService : ISequenceService
 
         var accession = root.GetPropertyOrNull("id")?.GetString() ?? id;
         var desc = root.GetPropertyOrNull("desc")?.GetString();
-        var version = root.GetPropertyOrNull("version")?.GetInt32();
+        // version may be absent or (on some endpoints) a string; only accept a real number.
+        int? version = null;
+        if (root.GetPropertyOrNull("version") is { ValueKind: JsonValueKind.Number } vp && vp.TryGetInt32(out var vv))
+            version = vv;
 
         return new SeqRecord
         {
