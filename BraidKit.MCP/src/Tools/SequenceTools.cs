@@ -35,27 +35,34 @@ internal class SequenceTools
         if (!_services.TryGetValue(database.ToLowerInvariant(), out var service))
             return $"不支持的数据库: {database}。支持: {string.Join(", ", _services.Keys)}";
 
-        var result = await service.SearchAsync(new SeqSearchRequest
+        try
         {
-            Query = query, Database = database, MaxResults = maxResults, Organism = organism,
-        });
+            var result = await service.SearchAsync(new SeqSearchRequest
+            {
+                Query = query, Database = database, MaxResults = maxResults, Organism = organism,
+            });
 
-        if (result.Records.Count == 0)
-            return $"未找到与 '{query}' 相关的序列。";
+            if (result.Records.Count == 0)
+                return $"未找到与 '{query}' 相关的序列。";
 
-        var lines = new List<string> { $"共找到 {result.TotalCount} 条结果，显示前 {result.Records.Count} 条", "" };
-        for (int i = 0; i < result.Records.Count; i++)
-        {
-            var r = result.Records[i];
-            lines.Add($"{i + 1}. {r.Accession}");
-            if (r.Name is not null) lines.Add($"   名称: {r.Name}");
-            if (r.Organism is not null) lines.Add($"   物种: {r.Organism}");
-            if (r.SequenceType is not null) lines.Add($"   类型: {r.SequenceType}");
-            lines.Add($"   长度: {r.Length:N0} bp/aa");
-            if (r.Url is not null) lines.Add($"   URL:  {r.Url}");
-            lines.Add("");
+            var lines = new List<string> { $"共找到 {result.TotalCount} 条结果，显示前 {result.Records.Count} 条", "" };
+            for (int i = 0; i < result.Records.Count; i++)
+            {
+                var r = result.Records[i];
+                lines.Add($"{i + 1}. {r.Accession}");
+                if (r.Name is not null) lines.Add($"   名称: {r.Name}");
+                if (r.Organism is not null) lines.Add($"   物种: {r.Organism}");
+                if (r.SequenceType is not null) lines.Add($"   类型: {r.SequenceType}");
+                lines.Add($"   长度: {r.Length:N0} bp/aa");
+                if (r.Url is not null) lines.Add($"   URL:  {r.Url}");
+                lines.Add("");
+            }
+            return McpOutput.Truncate(string.Join("\n", lines));
         }
-        return McpOutput.Truncate(string.Join("\n", lines));
+        catch (Exception ex)
+        {
+            return $"搜索失败（{database}）: {ex.Message}";
+        }
     }
 
     [McpServerTool]
