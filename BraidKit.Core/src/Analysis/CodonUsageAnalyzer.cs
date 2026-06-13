@@ -140,7 +140,7 @@ public static class CodonUsageAnalyzer
                 {
                     var group = aaGroups[aa];
                     var groupTotal = group.Sum(g => g.Count);
-                    var aaChar = aa < 23 ? AminoAcidHelper.GetChar(aa) : '?';
+                    var aaChar = AminoAcidHelper.IsValid(aa) ? AminoAcidHelper.GetChar(aa) : '?';
                     var label = aa == (byte)AminoAcid.Stop ? "Stop" : aaChar.ToString();
 
                     foreach (var (codon, count, _) in group.OrderByDescending(g => g.Count))

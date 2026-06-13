@@ -80,15 +80,7 @@ public static class GcProfileAnalyzer
         }
     }
 
-    private static int AutoWindowSize(int seqLen)
-    {
-        if (seqLen < 200) return 25;
-        if (seqLen < 2_000) return 50;
-        if (seqLen < 20_000) return 200;
-        if (seqLen < 200_000) return 1_000;
-        if (seqLen < 2_000_000) return 5_000;
-        return 10_000;
-    }
+    private static int AutoWindowSize(int seqLen) => Windowing.AutoWindowSize(seqLen);
 
     private static void WriteFullProfile(StringBuilder sb, (int pos, double gcPct)[] windows)
     {

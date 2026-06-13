@@ -147,7 +147,7 @@ public static class PmiAnalyzer
 
     private static string FormatSymbol(byte val, SequenceType type) => type switch
     {
-        SequenceType.Protein => val < 23 ? AminoAcidHelper.GetChar(val).ToString() : "?",
+        SequenceType.Protein => (AminoAcidHelper.IsValid(val) ? AminoAcidHelper.GetChar(val) : '?').ToString(),
         SequenceType.DNA => NucleotideHelper.GetChar(val).ToString(),
         SequenceType.RNA => NucleotideHelper.GetRnaChar(val).ToString(),
         _ => val.ToString(),

@@ -82,7 +82,7 @@ public static class ReportAnalyzer
     private static string GcProfileLine(SequenceRecord record)
     {
         var len = record.Length;
-        var window = len < 2000 ? 50 : len < 20000 ? 200 : len < 200000 ? 1000 : 5000;
+        var window = Windowing.AutoWindowSize(len);
         var step = window / 2;
 
         var gcValues = new List<double>();

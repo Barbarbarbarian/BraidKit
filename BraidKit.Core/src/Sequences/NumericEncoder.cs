@@ -9,7 +9,7 @@ public static class NumericEncoder
         {
             case NumericEncoding.GCBias:
                 for (int i = 0; i < sequence.Length; i++)
-                    result[i] = sequence[i] is 2 or 3 ? 1.0 : 0.0;
+                    result[i] = NucleotideHelper.IsGc(sequence[i]) ? 1.0 : 0.0;
                 break;
 
             case NumericEncoding.Complement:

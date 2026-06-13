@@ -73,6 +73,10 @@ public static class NucleotideHelper
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsUnambiguous(byte nucleotide) => nucleotide < 4;
 
+    /// <summary>G (2) or C (3) — a strong/GC base.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsGc(byte nucleotide) => nucleotide is (byte)Nucleotide.G or (byte)Nucleotide.C;
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsAmbiguous(byte nucleotide) => nucleotide is >= 4 and < 15;
 
