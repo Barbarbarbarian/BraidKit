@@ -35,7 +35,7 @@ public sealed class NcbiService : ISequenceService
             ["retmax"] = request.MaxResults.ToString(),
         };
 
-        var url = BuildUrl(ESearchUrl, queryParams);
+        var url = UrlBuilder.Build(ESearchUrl, queryParams);
         var response = await _http.GetFromJsonAsync(url, ESearchJsonContext.Default.ESearchResponse);
 
         if (response?.ESearchResult?.IdList is null || response.ESearchResult.IdList.Count == 0)
@@ -94,7 +94,7 @@ public sealed class NcbiService : ISequenceService
             ["retmode"] = "json",
         };
 
-        var url = BuildUrl(ESummaryUrl, queryParams);
+        var url = UrlBuilder.Build(ESummaryUrl, queryParams);
         var json = await _http.GetStringAsync(url);
 
         var records = new List<SeqRecord>();
@@ -138,7 +138,7 @@ public sealed class NcbiService : ISequenceService
             ["retmode"] = "text",
         };
 
-        var url = BuildUrl(EFetchUrl, queryParams);
+        var url = UrlBuilder.Build(EFetchUrl, queryParams);
         var text = await _http.GetStringAsync(url);
 
         if (string.IsNullOrWhiteSpace(text)) return null;
@@ -188,12 +188,6 @@ public sealed class NcbiService : ISequenceService
         return "nucleotide";
     }
 
-    private static string BuildUrl(string baseUrl, Dictionary<string, string> queryParams)
-    {
-        var query = string.Join("&", queryParams.Select(kv =>
-            $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value)}"));
-        return $"{baseUrl}?{query}";
-    }
 }
 
 [JsonSerializable(typeof(ESearchResponse))]
@@ -215,12 +209,4 @@ internal class ESearchResult
 
     [JsonIgnore]
     public int Count => int.TryParse(CountRaw, out var c) ? c : 0;
-}
-
-internal static class JsonElementExt
-{
-    public static JsonElement? GetPropertyOrNull(this JsonElement element, string propertyName)
-    {
-        return element.TryGetProperty(propertyName, out var prop) ? prop : null;
-    }
 }

@@ -32,7 +32,7 @@ public sealed class EnsemblService : ISequenceService
                 queryParams["species"] = species;
         }
 
-        var url = BuildUrl($"{RestBase}/api/search", queryParams);
+        var url = UrlBuilder.Build($"{RestBase}/api/search", queryParams);
         var json = await _http.GetStringAsync(url);
 
         var records = new List<SeqRecord>();
@@ -141,10 +141,4 @@ public sealed class EnsemblService : ISequenceService
         return null;
     }
 
-    private static string BuildUrl(string baseUrl, Dictionary<string, string> queryParams)
-    {
-        var query = string.Join("&", queryParams.Select(kv =>
-            $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value)}"));
-        return $"{baseUrl}?{query}";
-    }
 }

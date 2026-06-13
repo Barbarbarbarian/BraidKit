@@ -117,7 +117,7 @@ public sealed class CBioPortalService : ISequenceService
         try
         {
             // Step 1: look up entrezGeneId for the gene
-            var geneUrl = $"{BaseUrl}/genes/{gene}";
+            var geneUrl = $"{BaseUrl}/genes/{Uri.EscapeDataString(gene)}";
             var geneLookup = await _http.GetFromJsonAsync(geneUrl, CBioPortalJsonContext.Default.GeneLookup);
             if (geneLookup is null)
                 return new SeqSearchResult { Records = [], TotalCount = 0, Query = request.Query, Database = DatabaseName };

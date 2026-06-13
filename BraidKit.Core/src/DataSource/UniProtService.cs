@@ -29,7 +29,7 @@ public sealed class UniProtService : ISequenceService
             ["fields"] = "accession,protein_name,gene_names,organism_name,length,sequence",
         };
 
-        var url = BuildUrl($"{RestBase}/uniprotkb/search", queryParams);
+        var url = UrlBuilder.Build($"{RestBase}/uniprotkb/search", queryParams);
         var json = await _http.GetStringAsync(url);
 
         var records = new List<SeqRecord>();
@@ -99,10 +99,4 @@ public sealed class UniProtService : ISequenceService
         };
     }
 
-    private static string BuildUrl(string baseUrl, Dictionary<string, string> queryParams)
-    {
-        var query = string.Join("&", queryParams.Select(kv =>
-            $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value)}"));
-        return $"{baseUrl}?{query}";
-    }
 }
