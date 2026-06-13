@@ -125,4 +125,33 @@ public class NucleotideTests
     {
         Assert.Throws<ArgumentException>(() => NucleotideHelper.Parse("ATZGC"));
     }
+
+    [Fact]
+    public void FromChar_Gap_ReturnsGapByte()
+    {
+        Assert.Equal((byte)Nucleotide.Gap, NucleotideHelper.FromChar('-'));
+    }
+
+    [Fact]
+    public void Parse_GappedSequence_RoundTrips()
+    {
+        var bytes = NucleotideHelper.Parse("A-T");
+        Assert.Equal((byte)Nucleotide.A, bytes[0]);
+        Assert.Equal((byte)Nucleotide.Gap, bytes[1]);
+        Assert.Equal((byte)Nucleotide.T, bytes[2]);
+        Assert.Equal("A-T", NucleotideHelper.ToString(bytes, SequenceType.DNA));
+    }
+
+    [Fact]
+    public void ComplementEncoding_ComplementPairsShareValue()
+    {
+        // Design intent (Docs/plan.md): A<->T = +1, C<->G = -1. Previously T and G were
+        // flipped, yielding purine/pyrimidine instead of complement-pair encoding.
+        byte[] atcg = [(byte)Nucleotide.A, (byte)Nucleotide.T, (byte)Nucleotide.C, (byte)Nucleotide.G];
+        var enc = NumericEncoder.Encode(atcg, SequenceType.DNA, NumericEncoding.Complement);
+        Assert.Equal(1.0, enc[0]);   // A
+        Assert.Equal(1.0, enc[1]);   // T  (A <-> T complement pair)
+        Assert.Equal(-1.0, enc[2]);  // C
+        Assert.Equal(-1.0, enc[3]);  // G  (C <-> G complement pair)
+    }
 }

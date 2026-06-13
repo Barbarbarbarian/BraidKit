@@ -17,6 +17,9 @@ internal sealed class MutationRecord
     [JsonPropertyName("startPosition")]
     public long StartPosition { get; set; }
 
+    [JsonPropertyName("chr")]
+    public string? Chr { get; set; }
+
     [JsonPropertyName("referenceAllele")]
     public string ReferenceAllele { get; set; } = "";
 
@@ -163,10 +166,11 @@ public sealed class CBioPortalService : ISequenceService
             }
 
             var studyName = Studies.GetValueOrDefault(studyCode, studyId);
-            var grouped = mutations
+            var allGroups = mutations
                 .GroupBy(m => $"{m.ReferenceAllele}>{m.VariantAllele} at {m.StartPosition}")
-                .Take(request.MaxResults)
                 .ToList();
+            var totalGroups = allGroups.Count;
+            var grouped = allGroups.Take(request.MaxResults).ToList();
 
             foreach (var group in grouped)
             {
@@ -174,7 +178,10 @@ public sealed class CBioPortalService : ISequenceService
                 var aaChange = m.ProteinChange ?? "?";
                 var mutType = m.MutationType ?? "?";
                 var count = group.Count();
-                var acc = $"chr17:{m.StartPosition}:{m.ReferenceAllele}>{m.VariantAllele}";
+                var chr = string.IsNullOrEmpty(m.Chr) ? "?"
+                        : m.Chr.StartsWith("chr", StringComparison.OrdinalIgnoreCase) ? m.Chr
+                        : "chr" + m.Chr;
+                var acc = $"{chr}:{m.StartPosition}:{m.ReferenceAllele}>{m.VariantAllele}";
                 var desc = $"{gene} {aaChange} ({mutType}) in {studyName} — {count} samples";
 
                 results.Add(new SeqRecord
@@ -190,7 +197,7 @@ public sealed class CBioPortalService : ISequenceService
                 });
             }
 
-            return new SeqSearchResult { Records = results, TotalCount = grouped.Count, Query = request.Query, Database = DatabaseName };
+            return new SeqSearchResult { Records = results, TotalCount = totalGroups, Query = request.Query, Database = DatabaseName };
         }
         catch (HttpRequestException ex)
         {

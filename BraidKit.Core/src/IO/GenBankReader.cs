@@ -37,6 +37,7 @@ public static class GenBankReader
         var qualVal = new StringBuilder();
         bool inQuote = false;
         bool inOrigin = false;
+        string? pendingField = null;   // tracks a multi-line top-level field (DEFINITION / ORGANISM)
 
         void FlushQualifier()
         {
@@ -84,12 +85,33 @@ public static class GenBankReader
                 continue;
             }
 
+            // A column-0 (non-space) line begins a new top-level field, so any pending
+            // multi-line field (long DEFINITION or an ORGANISM lineage) ends here.
+            if (line.Length > 0 && line[0] != ' ')
+                pendingField = null;
+
             if (line.StartsWith("LOCUS"))      { ParseLocus(line, rec); continue; }
-            if (line.StartsWith("DEFINITION")) { rec.Definition = line[12..].Trim(); continue; }
+            if (line.StartsWith("DEFINITION")) { rec.Definition = line[12..].Trim(); pendingField = "DEFINITION"; continue; }
             if (line.StartsWith("ACCESSION"))  { rec.Accession = line[12..].Trim(); continue; }
             if (line.StartsWith("VERSION"))    { rec.Version = line[12..].Trim(); continue; }
-            if (line.StartsWith("  ORGANISM")) { rec.Organism = line[12..].Trim(); continue; }
+            if (line.StartsWith("  ORGANISM")) { rec.Organism = line[12..].Trim(); pendingField = "ORGANISM"; continue; }
             if (line.StartsWith("FEATURES"))   { continue; }
+
+            // Continuation of the most recent multi-line top-level field (an indented line
+            // still inside the DEFINITION/ORGANISM region). The feature section starts at
+            // column 5 and has pendingField == null by then, so this never collides with it.
+            if (pendingField is not null)
+            {
+                var cont = line.Trim();
+                if (cont.Length > 0)
+                {
+                    if (pendingField == "DEFINITION")
+                        rec.Definition = (rec.Definition + " " + cont).Trim();
+                    else if (pendingField == "ORGANISM")
+                        rec.Organism = (rec.Organism + " " + cont).Trim();
+                }
+                continue;
+            }
 
             if (line.Length < 6 || !line.StartsWith("     "))
                 continue;
@@ -156,8 +178,12 @@ public static class GenBankReader
     {
         var result = new byte[seq.Length];
         bool hasNonNucleotide = false;
+        bool hasU = false;
         for (int i = 0; i < seq.Length; i++)
         {
+            // FromChar('U') collapses to T(1), so detect RNA before the type decision below;
+            // otherwise a GenBank RNA record is mislabeled DNA and the U information is lost.
+            if (seq[i] == 'U' || seq[i] == 'u') hasU = true;
             byte b = NucleotideHelper.FromChar(seq[i]);
             if (b == byte.MaxValue)
             {
@@ -169,7 +195,7 @@ public static class GenBankReader
             }
             result[i] = b;
         }
-        type = hasNonNucleotide ? SequenceType.Protein : SequenceType.DNA;
+        type = hasNonNucleotide ? SequenceType.Protein : (hasU ? SequenceType.RNA : SequenceType.DNA);
         return result;
     }
 

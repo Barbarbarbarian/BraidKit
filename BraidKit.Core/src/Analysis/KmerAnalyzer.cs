@@ -35,8 +35,12 @@ public static class KmerAnalyzer
                     sb.AppendLine("  n   H(n)      ΔH(n)");
                     sb.AppendLine("  --  --------  --------");
                     var pCurve = NgramAnalyzer.ConditionalEntropyCurve<byte>(protein, maxN);
+                    var pH = 0.0;
                     for (int n = 1; n <= maxN; n++)
-                        sb.AppendLine($"  {n,2}  {pCurve[n - 1].H,8:F4}  {pCurve[n - 1].H,8:F4}");
+                    {
+                        pH += pCurve[n - 1].H;          // cumulative joint entropy H(n) = Σ increments
+                        sb.AppendLine($"  {n,2}  {pH,8:F4}  {pCurve[n - 1].H,8:F4}");
+                    }
                     sb.AppendLine();
                     continue;
                 }
@@ -53,9 +57,11 @@ public static class KmerAnalyzer
                 sb.AppendLine("  --  --------  --------");
 
                 var curve = NgramAnalyzer.ConditionalEntropyCurve<byte>(record.Sequence, maxN);
+                var h = 0.0;
                 for (int n = 1; n <= maxN; n++)
                 {
-                    sb.AppendLine($"  {n,2}  {curve[n - 1].H,8:F4}  {curve[n - 1].H,8:F4}");
+                    h += curve[n - 1].H;                // cumulative joint entropy H(n) = Σ increments
+                    sb.AppendLine($"  {n,2}  {h,8:F4}  {curve[n - 1].H,8:F4}");
                 }
 
                 sb.AppendLine();

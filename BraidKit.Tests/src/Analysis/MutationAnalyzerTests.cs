@@ -263,4 +263,17 @@ public class MutationAnalyzerTests : IDisposable
 
         Assert.Contains("MISSENSE", result);
     }
+
+    [Fact]
+    public void Snv_CdsLabel_EndCoordinate_IsInclusive()
+    {
+        // orf.fasta is ATG + 99xGCA + TAA = 303 bp. The CDS label's end coordinate must be
+        // the inclusive last base (303), not 302 (off-by-one). Length/bp stay 303 either way.
+        var result = MutationAnalyzer.Analyze(
+            Path.Combine(_tmpDir, "orf.fasta"),
+            [5], ['C'], ['G'],
+            cds: true);
+        Assert.Contains("nt 1-303 (303bp", result);
+        Assert.DoesNotContain("nt 1-302", result);
+    }
 }

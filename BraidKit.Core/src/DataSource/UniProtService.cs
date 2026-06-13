@@ -36,9 +36,19 @@ public sealed class UniProtService : ISequenceService
         using var doc = JsonDocument.Parse(json);
 
         var root = doc.RootElement;
+        // UniProt REST returns {"results":[...]} (with an optional "pageInfo"); some legacy
+        // endpoints return a bare array. Handle both shapes.
+        JsonElement resultsElement = default;
         if (root.ValueKind == JsonValueKind.Array)
+            resultsElement = root;
+        else if (root.ValueKind == JsonValueKind.Object
+                 && root.TryGetProperty("results", out var arr)
+                 && arr.ValueKind == JsonValueKind.Array)
+            resultsElement = arr;
+
+        if (resultsElement.ValueKind == JsonValueKind.Array)
         {
-            foreach (var item in root.EnumerateArray())
+            foreach (var item in resultsElement.EnumerateArray())
                 records.Add(ParseRecord(item));
         }
 

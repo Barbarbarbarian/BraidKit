@@ -32,7 +32,7 @@ public static class LzAnalyzer
                     sb.AppendLine($"  Total tokens:    {result.TokenCount}");
                     sb.AppendLine($"  Literals:        {result.LiteralCount}");
                     sb.AppendLine($"  Matches:         {result.MatchCount}");
-                    sb.AppendLine($"  Match ratio:     {(double)result.MatchCount / result.TokenCount:P1}");
+                    sb.AppendLine($"  Match ratio:     {(result.TokenCount > 0 ? (double)result.MatchCount / result.TokenCount : 0):P1}");
                     sb.AppendLine();
 
                     if (result.MatchCount > 0)

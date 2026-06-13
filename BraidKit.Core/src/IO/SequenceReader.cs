@@ -70,24 +70,31 @@ public static class SequenceReader
                 {
                     int orfStart = i;
                     int j = i + 3;
+                    bool foundStop = false;
                     while (j + 3 <= seq.Length)
                     {
                         var b = seq[j];
                         var b1 = seq[j + 1];
                         var b2 = seq[j + 2];
                         if (b == T && b1 == A && (b2 == A || b2 == G))
-                        { j += 3; break; }
+                        { j += 3; foundStop = true; break; }
                         if (b == T && b1 == G && b2 == A)
-                        { j += 3; break; }
+                        { j += 3; foundStop = true; break; }
                         j += 3;
                     }
-                    int len = j - orfStart;
-                    if (len > bestLen)
+                    // Only complete ORFs (with an in-frame stop codon) are valid CDS candidates;
+                    // an ATG that runs off the end of the sequence without a stop is not a real
+                    // coding sequence and must not be reported/translated as one.
+                    if (foundStop)
                     {
-                        bestLen = len;
-                        bestStart = orfStart;
-                        bestEnd = j - 1;
-                        bestFrame = frame;
+                        int len = j - orfStart;
+                        if (len > bestLen)
+                        {
+                            bestLen = len;
+                            bestStart = orfStart;
+                            bestEnd = j - 1;
+                            bestFrame = frame;
+                        }
                     }
                     i = j;
                 }

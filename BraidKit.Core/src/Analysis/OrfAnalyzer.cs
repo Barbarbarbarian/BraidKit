@@ -129,8 +129,15 @@ public static class OrfAnalyzer
 
                     if (strand == '-')
                     {
-                        posStart = seq.Length - posStart + 1;
-                        posEnd = seq.Length - (offset + orfStart * 3);
+                        // seq is the reverse complement. Map an RC 1-based coord p back to a
+                        // forward-strand genomic coord (L - p + 1). In RC the start codon (ATG)
+                        // sits at the lower coord and the stop codon at the higher one, so under
+                        // reversal the stop maps to the lower genomic coord and the ATG to the
+                        // higher. Report Start <= End (genomic convention).
+                        var fwdAtg = offset + orfStart * 3 + 1;
+                        var fwdStop = offset + (i + 1) * 3;
+                        posStart = seq.Length - fwdStop + 1;
+                        posEnd = seq.Length - fwdAtg + 1;
                     }
 
                     results.Add(new OrfInfo(
@@ -155,8 +162,12 @@ public static class OrfAnalyzer
 
                 if (strand == '-')
                 {
-                    posStart = seq.Length - posStart + 1;
-                    posEnd = seq.Length - (offset + orfStart * 3);
+                    // Reverse-strand ORF with no stop codon (runs to the end of the frame). See
+                    // the stop-found branch above for the RC -> forward coordinate rationale.
+                    var fwdAtg = offset + orfStart * 3 + 1;
+                    var fwdStop = offset + codonCount * 3;
+                    posStart = seq.Length - fwdStop + 1;
+                    posEnd = seq.Length - fwdAtg + 1;
                 }
 
                 results.Add(new OrfInfo(

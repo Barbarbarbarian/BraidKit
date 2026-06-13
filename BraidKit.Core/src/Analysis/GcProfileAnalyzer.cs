@@ -44,7 +44,7 @@ public static class GcProfileAnalyzer
                 sb.AppendLine("--- Summary ---");
                 sb.AppendLine($"  GC content:  {overallGc:F2}% ({gc:N0} bp)");
                 sb.AppendLine($"  AT content:  {(n > 0 ? (double)at / n * 100 : 0):F2}% ({at:N0} bp)");
-                sb.AppendLine($"  N bases:     {record.Length - n} ({(double)(record.Length - n) / record.Length * 100:F2}%)");
+                sb.AppendLine($"  N bases:     {record.Length - n} ({(record.Length > 0 ? (double)(record.Length - n) / record.Length * 100 : 0):F2}%)");
                 sb.AppendLine();
 
                 var effectiveWin = windowSize > 0 ? windowSize : AutoWindowSize(record.Length);

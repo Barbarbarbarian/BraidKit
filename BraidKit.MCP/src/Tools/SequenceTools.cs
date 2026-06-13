@@ -377,7 +377,7 @@ internal class SequenceTools
     {
         if (gene is not null && proteinChange is not null)
             return McpOutput.Truncate(MutationAnalyzer.AnalyzeByProtein(filePath, gene, proteinChange, start, end, cds));
-        if (position > 0 && referenceBase is not null && alternateBase is not null)
+        if (position > 0 && referenceBase is { Length: 1 } && alternateBase is { Length: 1 })
             return McpOutput.Truncate(MutationAnalyzer.Analyze(filePath, [position], [referenceBase[0]], [alternateBase[0]], start, end, cds));
         return "需要提供 (--position + --referenceBase + --alternateBase) 或 (--gene + --proteinChange)。";
     }

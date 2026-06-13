@@ -159,7 +159,7 @@ public static class MutationAnalyzer
                 if (cdsResult is not null)
                 {
                     var (cs, ce, cf) = cdsResult.Value;
-                    sb.AppendLine($"  CDS: frame +{cf + 1}, nt {cs + regionStart}-{ce + regionStart - 1} ({(ce - cs + 1)}bp, {(ce - cs + 1) / 3}aa)");
+                    sb.AppendLine($"  CDS: frame +{cf + 1}, nt {cs + regionStart}-{ce + regionStart} ({(ce - cs + 1)}bp, {(ce - cs + 1) / 3}aa)");
                 }
                 else
                 {

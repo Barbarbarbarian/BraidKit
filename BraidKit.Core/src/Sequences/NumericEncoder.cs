@@ -13,13 +13,16 @@ public static class NumericEncoder
                 break;
 
             case NumericEncoding.Complement:
+                // Complement-pair encoding (see Docs/plan.md: A<->T = +1, C<->G = -1):
+                // complementary bases share a value. The previous values (A,G=+1 / T,C=-1)
+                // were purine/pyrimidine, a different signal that contradicted the spec.
                 for (int i = 0; i < sequence.Length; i++)
                     result[i] = sequence[i] switch
                     {
-                        0 => 1.0,   // A → T
-                        1 => -1.0,  // T → A
-                        2 => -1.0,  // C → G
-                        3 => 1.0,   // G → C
+                        0 => 1.0,   // A
+                        1 => 1.0,   // T   (A <-> T complement pair)
+                        2 => -1.0,  // C
+                        3 => -1.0,  // G   (C <-> G complement pair)
                         _ => 0.0,
                     };
                 break;

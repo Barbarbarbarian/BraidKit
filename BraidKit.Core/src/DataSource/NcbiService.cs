@@ -141,11 +141,17 @@ public sealed class NcbiService : ISequenceService
         var url = BuildUrl(EFetchUrl, queryParams);
         var text = await _http.GetStringAsync(url);
 
-        if (string.IsNullOrWhiteSpace(text) || text.Contains("Error")) return null;
+        if (string.IsNullOrWhiteSpace(text)) return null;
 
+        // Require a real FASTA record (a '>' header line plus at least one sequence line).
+        // The old `text.Contains("Error")` heuristic both dropped legitimate sequences whose
+        // header/sequence happened to contain the word "Error" and let non-FASTA error pages
+        // (HTTP 200 JSON/HTML) through as garbage sequence. No header => not FASTA => null.
         var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var hasHeader = lines.Any(l => l.StartsWith('>'));
         var seqLines = lines.Where(l => !l.StartsWith('>')).ToList();
-        return seqLines.Count == 0 ? null : string.Join("", seqLines);
+        if (!hasHeader || seqLines.Count == 0) return null;
+        return string.Join("", seqLines);
     }
 
     private static string ResolveDb(string query)

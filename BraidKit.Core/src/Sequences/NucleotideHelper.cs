@@ -44,6 +44,7 @@ public static class NucleotideHelper
         Set(table, 'V', (byte)Nucleotide.V);
         Set(table, 'W', (byte)Nucleotide.W);
         Set(table, 'Y', (byte)Nucleotide.Y);
+        Set(table, '-', (byte)Nucleotide.Gap);
         return table;
     }
 

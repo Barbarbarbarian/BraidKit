@@ -736,7 +736,7 @@ mutCmd.SetAction(parseResult =>
     {
         Console.WriteLine(MutationAnalyzer.AnalyzeByProtein(file, gene, protein, start, end, cds));
     }
-    else if (pos > 0 && r is not null && a is not null)
+    else if (pos > 0 && r is { Length: 1 } && a is { Length: 1 })
     {
         Console.WriteLine(MutationAnalyzer.Analyze(file, [pos], [r[0]], [a[0]], start, end, cds));
     }
