@@ -68,9 +68,22 @@ public static class SearchAnalyzer
 
         foreach (var record in records)
         {
+            // Protein input: search directly (no translation needed).
+            if (record.Type is SequenceType.Protein)
+            {
+                sb.AppendLine($"# {record.Header ?? record.Type.ToString()}");
+                sb.AppendLine($"Pattern: {pattern}  (protein direct search)");
+                sb.AppendLine();
+
+                SearchInProtein(sb, record.Sequence, queryBytes, pattern, 0);
+                sb.AppendLine();
+                continue;
+            }
+
+            // DNA/RNA input: translate the specified frame, then search.
             if (record.Type is not (SequenceType.DNA or SequenceType.RNA))
             {
-                sb.AppendLine($"# {record.Header}: skipped (not DNA/RNA)");
+                sb.AppendLine($"# {record.Header}: skipped (not DNA/RNA/protein)");
                 continue;
             }
 
@@ -88,59 +101,79 @@ public static class SearchAnalyzer
                     protein[i] = TranslationTable.TranslateCodon(record.Sequence.AsSpan(idx, 3));
             }
 
-            var hits = new List<int>();
-            for (int i = 0; i <= protein.Length - queryBytes.Length; i++)
-            {
-                bool match = true;
-                for (int j = 0; j < queryBytes.Length; j++)
-                {
-                    if (protein[i + j] != queryBytes[j])
-                    {
-                        match = false;
-                        break;
-                    }
-                }
-                if (match) hits.Add(i);
-            }
-
-            sb.AppendLine($"--- Translated search ({hits.Count} hits) ---");
-
-            if (hits.Count == 0)
-            {
-                sb.AppendLine("  No matches found.");
-                sb.AppendLine();
-                continue;
-            }
-
-            sb.AppendLine($"  {"AA_Pos",8}  {"NT_Pos",8}  Context");
-            sb.AppendLine($"  {"--------",8}  {"--------",8}  -------");
-
-            var showHits = hits.Take(50).ToList();
-            foreach (var pos in showHits)
-            {
-                var ctxStart = Math.Max(0, pos - 3);
-                var ctxEnd = Math.Min(protein.Length, pos + queryBytes.Length + 3);
-                var ctxStr = new StringBuilder();
-                for (int i = ctxStart; i < ctxEnd; i++)
-                {
-                    var c = AminoAcidHelper.GetChar(protein[i]);
-                    ctxStr.Append(c);
-                }
-                var matchStart = pos - ctxStart;
-                var highlight = new string(' ', matchStart) + new string('^', queryBytes.Length);
-
-                var ntPos = offset + pos * 3 + 1;
-                sb.AppendLine($"  {pos + 1,8}  {ntPos,8}  {ctxStr}");
-                sb.AppendLine($"  {"",8}  {"",8}  {highlight}");
-            }
-
-            if (hits.Count > 50)
-                sb.AppendLine($"  ... and {hits.Count - 50} more hits");
-
+            SearchInProtein(sb, protein, queryBytes, pattern, offset);
             sb.AppendLine();
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// Search for an amino-acid pattern in a protein byte array, printing matches with context.
+    /// aaBaseOffset is added to positions for display (0 for direct protein input;
+    /// the DNA frame offset for translated search so NT positions are correct).
+    /// </summary>
+    private static void SearchInProtein(StringBuilder sb, ReadOnlySpan<byte> protein, byte[] queryBytes, string patternDesc, int aaBaseOffset)
+    {
+        var hits = new List<int>();
+        for (int i = 0; i <= protein.Length - queryBytes.Length; i++)
+        {
+            bool match = true;
+            for (int j = 0; j < queryBytes.Length; j++)
+            {
+                if (protein[i + j] != queryBytes[j])
+                {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) hits.Add(i);
+        }
+
+        var isTranslated = aaBaseOffset > 0 || queryBytes.Length > 0; // translated search shows NT pos
+        sb.AppendLine($"--- Protein search ({hits.Count} hits) ---");
+
+        if (hits.Count == 0)
+        {
+            sb.AppendLine("  No matches found.");
+            return;
+        }
+
+        if (isTranslated && aaBaseOffset >= 0)
+            sb.AppendLine($"  {"AA_Pos",8}  {"NT_Pos",8}  Context");
+        else
+            sb.AppendLine($"  {"Pos",8}  Context");
+        sb.AppendLine($"  {"--------",8}  -------");
+
+        var showHits = hits.Take(50).ToList();
+        foreach (var pos in showHits)
+        {
+            var ctxStart = Math.Max(0, pos - 3);
+            var ctxEnd = Math.Min(protein.Length, pos + queryBytes.Length + 3);
+            var ctxStr = new StringBuilder();
+            for (int i = ctxStart; i < ctxEnd; i++)
+            {
+                var c = AminoAcidHelper.GetChar(protein[i]);
+                ctxStr.Append(c);
+            }
+            var matchStart = pos - ctxStart;
+            var highlight = new string(' ', matchStart) + new string('^', queryBytes.Length);
+
+            if (aaBaseOffset > 0)
+            {
+                var ntPos = aaBaseOffset + pos * 3 + 1;
+                sb.AppendLine($"  {pos + 1,8}  {ntPos,8}  {ctxStr}");
+                sb.AppendLine($"  {"",8}  {"",8}  {highlight}");
+            }
+            else
+            {
+                sb.AppendLine($"  {pos + 1,8}  {ctxStr}");
+                sb.AppendLine($"  {"",8}  {highlight}");
+            }
+        }
+
+        if (hits.Count > 50)
+            sb.AppendLine($"  ... and {hits.Count - 50} more hits");
     }
 
     private static void SearchInSequence(StringBuilder sb, SequenceRecord record,
