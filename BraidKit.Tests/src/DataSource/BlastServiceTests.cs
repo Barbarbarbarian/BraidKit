@@ -176,6 +176,54 @@ public class BlastServiceTests
     public void ParseStatus_NoStatusLine_DefaultsToUnknown()
         => Assert.Equal(BlastStatus.Unknown, BlastService.ParseStatus("garbage response"));
 
+    // ── IsHtmlErrorResponse ──
+
+    [Fact]
+    public void IsHtmlErrorResponse_DetectsHtmlStatusPage()
+    {
+        // What NCBI returns when fetching an RID that is not READY (observed in real use).
+        var htmlPage = """
+            <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+            <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">
+            <head><title>NCBI Blast:</title></head>
+            <body>This RID is still running.</body>
+            </html>
+            """;
+        Assert.True(BlastService.IsHtmlErrorResponse(htmlPage));
+    }
+
+    [Fact]
+    public void IsHtmlErrorResponse_AllowsRealTextReport()
+    {
+        // A genuine Text report begins with a short QBlastInfo comment, then <PRE> plain text.
+        // It must NOT be mistaken for an HTML error page — the alignment body lives in <PRE>.
+        var textReport = """
+            <p><!--
+            QBlastInfoBegin
+            	Status=READY
+            QBlastInfoEnd
+            --><p>
+            <PRE>
+
+            BLASTN 2.17.0+
+            Reference: Altschul et al. (1997)...
+            Query= example
+            Length=81
+            """;
+        Assert.False(BlastService.IsHtmlErrorResponse(textReport));
+    }
+
+    [Fact]
+    public void IsHtmlErrorResponse_ToleratesLeadingWhitespace()
+    {
+        // NCBI occasionally prepends whitespace/newlines before the doctype.
+        Assert.True(BlastService.IsHtmlErrorResponse("\n\n  <!DOCTYPE html>"));
+    }
+
+    [Fact]
+    public void IsHtmlErrorResponse_EmptyString_IsNotError()
+        => Assert.False(BlastService.IsHtmlErrorResponse(""));
+
     // ── service ctor / factory wiring ──
 
     [Fact]

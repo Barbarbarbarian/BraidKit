@@ -82,7 +82,20 @@ public sealed class BlastService : IBlastService
         // NCBI's default format for CMD=Get is the human-readable Text report. We pass it through
         // verbatim — callers (CLI/MCP) handle truncation and presentation.
         var url = BuildFetchUrl(rid, _email);
-        return await _http.GetStringAsync(url, ct).ConfigureAwait(false);
+        var body = await _http.GetStringAsync(url, ct).ConfigureAwait(false);
+
+        // Guard: when an RID is fetched before it is READY (or after it has expired), NCBI returns
+        // an HTML status page instead of a Text report. Surface that as a clear error rather than
+        // passing a wall of HTML markup through to the caller. This was found in real use —
+        // blast-status can lag the actual state, so checking status first would not catch every
+        // case (TOCTOU); the response-content check is authoritative.
+        if (IsHtmlErrorResponse(body))
+        {
+            throw new InvalidOperationException(
+                $"No Text report for RID {rid}. The job may still be running, may have expired, " +
+                $"or the RID is invalid. Check status with blast-status first.");
+        }
+        return body;
     }
 
     // ── public testable helpers (no InternalsVisibleTo in this repo, so public is the test seam) ──
@@ -154,5 +167,23 @@ public sealed class BlastService : IBlastService
             "FAILED" => BlastStatus.Failed,
             _ => BlastStatus.Unknown,
         };
+    }
+
+    /// <summary>
+    /// Detect whether a CMD=Get response is an HTML status/error page rather than a Text BLAST
+    /// report. When an RID is fetched before it is READY, has expired, or is invalid, NCBI returns a
+    /// full HTML document (starting with &lt;!DOCTYPE html&gt;) instead of the requested Text report.
+    /// A genuine Text report never begins with an HTML doctype — it is plain text (optionally with
+    /// some inline &lt;p&gt;/&lt;PRE&gt; tags but no document-level markup).
+    /// </summary>
+    public static bool IsHtmlErrorResponse(string body)
+    {
+        if (string.IsNullOrEmpty(body)) return false;
+        // Real Text reports are preceded by at most a short QBlastInfo <p> comment; an HTML
+        // document-type declaration only appears on the status/error page. Match case-insensitively
+        // and tolerate leading whitespace. Check only the first 512 chars — a report's body proper
+        // is large, and the doctype (if present) is always at the very top.
+        var prefix = body.Length > 512 ? body[..512] : body;
+        return prefix.AsSpan().TrimStart().StartsWith("<!DOCTYPE", StringComparison.OrdinalIgnoreCase);
     }
 }

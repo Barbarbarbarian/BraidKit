@@ -4,7 +4,7 @@
 
 ```bash
 dotnet build                         # 全量
-dotnet test                          # 179 xunit 测试
+dotnet test                          # 183 xunit 测试
 dotnet publish BraidKit.CLI -c Release -o dist  # AOT 原生单文件
 ```
 
@@ -98,7 +98,9 @@ NCBI BLAST 是**异步作业**：提交返回 RID → 轮询状态 → 就绪取
 
 **错误语义对 Agent 友好**：`blast-status` 对 WAITING/READY/UNKNOWN/FAILED 都返回字符串（不抛异常），让 Agent 条件判断；真异常（网络/5xx）走 try/catch 返回 `"失败: ..."`。
 
-**测试**（`BlastServiceTests`，纯结构零网络）：URL 拼接（含 URL 编码）、RID 正则、Status 解析。`BlastService.BuildSubmitUrl/ParseRid/ParseStatus` 是 `public static` 测试缝（仓库无 `InternalsVisibleTo`）。
+**`blast-fetch` HTML 防护**：对一个未 READY/已过期/无效的 RID 直接 fetch 时，NCBI 返回 HTML 状态页而非 Text 报告。`FetchAsync` 用 `IsHtmlErrorResponse` 检测响应是否以 `<!DOCTYPE` 开头，是则抛 `InvalidOperationException` 提示"先 blast-status 检查"——不把一整页 HTML 当报告吐给调用方。（实战发现：blast-status 可能滞后于真实状态，所以 fetch 端做内容自检，而非依赖先查 status。）
+
+**测试**（`BlastServiceTests`，纯结构零网络）：URL 拼接（含 URL 编码）、RID 正则、Status 解析、HTML 错误页检测。`BlastService.BuildSubmitUrl/BuildFetchUrl/ParseRid/ParseStatus/IsHtmlErrorResponse` 是 `public static` 测试缝（仓库无 `InternalsVisibleTo`）。
 
 **MCP 注意**：方法名 `BlastCheckStatus`（避免与 `BlastStatus` enum 冲突），用 `[McpServerTool(Name = "blast_status")]` 覆盖暴露名。
 
@@ -159,7 +161,7 @@ CLI/MCP 参数：`--simple`（回退）、`--min-anchor`（默认 16，越小越
 ## 测试
 
 - xunit，单项目 `BraidKit.Tests/`
-- 179 测试，全部 fast（无真实网络依赖；ClinVar 用 mock HTTP，其余纯结构）
+- 183 测试，全部 fast（无真实网络依赖；ClinVar 用 mock HTTP，其余纯结构）
 - 覆盖所有分析器 + 数据源 + IO + Sequentia 算法
 
 ## Gitignore 注意事项
