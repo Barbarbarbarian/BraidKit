@@ -21,6 +21,11 @@ public sealed class UniProtService : ISequenceService
         if (!string.IsNullOrEmpty(request.Organism))
             query += $" AND (organism_name:\"{request.Organism}\")";
 
+        // Default to Swiss-Prot reviewed entries only (manually curated, far fewer wrong hits).
+        // The user can override by including "reviewed:false" in their query.
+        if (!query.Contains("reviewed:", StringComparison.OrdinalIgnoreCase))
+            query = $"({query}) AND reviewed:true";
+
         var queryParams = new Dictionary<string, string>
         {
             ["query"] = query,
@@ -73,10 +78,21 @@ public sealed class UniProtService : ISequenceService
     private SeqRecord ParseRecord(JsonElement item)
     {
         var accession = item.GetPropertyOrNull("primaryAccession")?.GetString() ?? "";
-        var name = item.GetPropertyOrNull("proteinDescription")?
+        var proteinName = item.GetPropertyOrNull("proteinDescription")?
             .GetPropertyOrNull("recommendedName")?
             .GetPropertyOrNull("fullName")?
             .GetPropertyOrNull("value")?.GetString();
+
+        // Extract gene name (e.g. "POLD1") — the most identifiable label for researchers.
+        string? geneName = null;
+        if (item.GetPropertyOrNull("genes") is { ValueKind: JsonValueKind.Array } genes)
+        {
+            foreach (var gene in genes.EnumerateArray())
+            {
+                geneName = gene.GetPropertyOrNull("geneName")?.GetPropertyOrNull("value")?.GetString();
+                if (geneName is not null) break;
+            }
+        }
 
         var organism = item.GetPropertyOrNull("organism")?
             .GetPropertyOrNull("scientificName")?.GetString();
@@ -88,8 +104,8 @@ public sealed class UniProtService : ISequenceService
         return new SeqRecord
         {
             Accession = accession,
-            Name = name,
-            Description = name,
+            Name = geneName ?? proteinName ?? accession,
+            Description = proteinName,
             Organism = organism,
             Length = length,
             SequenceType = "protein",

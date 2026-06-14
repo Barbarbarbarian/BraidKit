@@ -75,8 +75,17 @@ public static class ReportAnalyzer
             return $"  Comp: A={counts[0]:N0} T={counts[1]:N0} G={counts[2]:N0} C={counts[3]:N0} N={total - n:N0}  GC%={gcPct:F1}%";
         }
 
-        var distinct = counts.Count(c => c > 0);
-        return $"  Residues: {distinct}/20  Length: {record.Length:N0}aa";
+        // Protein: show amino acid composition (top residues by frequency + percentage).
+        var aaCounts = new List<(byte Code, int Count)>();
+        for (byte i = 0; i < 20; i++)
+        {
+            if (counts[i] > 0)
+                aaCounts.Add((i, counts[i]));
+        }
+        aaCounts.Sort((a, b) => b.Count.CompareTo(a.Count));
+        var topAa = aaCounts.Take(8)
+            .Select(a => $"{AminoAcidHelper.GetChar(a.Code)}({(double)a.Count / record.Length * 100:F1}%)");
+        return $"  Comp: {string.Join(" ", topAa)}  | {aaCounts.Count}/20 residues  Length: {record.Length:N0}aa";
     }
 
     private static string GcProfileLine(SequenceRecord record)
