@@ -4,7 +4,7 @@
 
 ```bash
 dotnet build                         # 全量
-dotnet test                          # 85 xunit 测试
+dotnet test                          # 139 xunit 测试
 dotnet publish BraidKit.CLI -c Release -o dist  # AOT 原生单文件
 ```
 
@@ -20,83 +20,101 @@ Sequentia 已是 BraidKit 仓库内的实际文件（不再是符号链接）。
 
 - `BraidKit.Core/` — 分析引擎，纯 BCL 无外部 NuGet 依赖
 - `BraidKit.CLI/` — 唯一外部 NuGet: `System.CommandLine`
-- `BraidKit.MCP/` — MCP Server
+- `BraidKit.MCP/` — MCP Server（ModelContextProtocol）
 - 所有分析器是 `static class`，公共方法返回 `string`（markdown 输出）
-- 当前 23 个 Analyzer（含 MutationAnalyzer）
+- 数据源服务（NCBI/Ensembl/UniProt/cBioPortal）通过 `ServiceFactory.Create(db, http)` 统一构造，CLI 和 MCP 共享
+- FASTA 写入通过 `FastaWriter.Write` 共享
 
-## Analyser 模式
+## Analyzer 模式
 
 ```csharp
 public static class XxxAnalyzer
 {
-    // CLI/MCP 调用的入口
-    public static string Analyze(string filePath, ..., bool cds = false);
-
-    // 部分工具有直接传 SequenceRecord 的重载
-    public static string AnalyzeFromRecord(SequenceRecord record, ...);
+    // CLI/MCP 调用的入口（返回格式化字符串）
+    public static string Analyze(string filePath, ..., bool cds = false, int table = 0);
 }
 ```
 
-所有读取文件的 analyzer 调用 `SequenceReader.ReadRegion(filePath, start, end, cds)`。
+所有读取文件的 analyzer 调用 `SequenceReader.ReadRegion(filePath, start, end, cds, geneticCode?)`。
+错误处理：`ErrorResult.ValidateFile` 前置校验 + `try/catch` 返回 `ErrorResult.FromException`，不抛异常。
 
 ## Frame 编号
 
 - **CLI 参数**：1-based（用户输 `--frame 1/2/3`）
-- **内部代码**：0-based（`0/1/2`，对应核苷酸偏移量）
-- 转换在 `Program.cs` 的每个 setAction 里：`var frame = parseResult.GetValue(frameOpt) - 1`
+- **内部代码**：0-based（`0/1/2`）
+- 转换在 `Program.cs` 的每个 SetAction 里：`var frame = parseResult.GetValue(frameOpt) - 1`
 - MCP 工具同理：`frame - 1` 后传给 analyzer
 
-## CDS 实现
+## 遗传密码（GeneticCode）
 
-`SequenceReader.DetectCds(byte[] seq)` 硬编码碱基值：`A=0, T=1, G=3`（Nucleotide enum 成员值）。
-最小 CDS 长度硬编码 `MIN_ORF_LEN = 300`（100aa × 3bp）。
+`GeneticCode` 类型（`Sequences/GeneticCode.cs`）封装可注入的翻译表：
+- `GeneticCode.Standard`（NCBI table 1）、`GeneticCode.VertebrateMitochondrial`（table 2）
+- `GeneticCode.FromNcbiTable(int)` 解析 NCBI 表号
+- 差分编码：各表 = 标准码 + 少量密码子 override（table 2: TGA→Trp, AGA→Stop, AGG→Stop, ATA→Met）
 
-`--cds` 对 DNA/RNA 序列生效，Protein 类型跳过。
+`TranslationTable.TranslateCodon/Translate` 有可选 `GeneticCode?` 参数（默认 Standard）。
 
-## NCD 实现
+`--table N` CLI/MCP 选项支持：translate / orf / codon-usage / validate-mutation。
+GenBank `/transl_table=` 自动识别（GenBankReader）。
 
-Sequentia `Ncd.cs` 使用 BrotliStream（替代原有 ZLibStream/gzip），压缩级别 `CompressionLevel.Optimal`。
-对 30kb 基因组 NCD 分辨率从 ~1.0 提升至 0.69（近缘）到 0.99（远缘）。
+## OrfFinder（统一 ORF 检测）
+
+`Analysis/OrfFinder.cs` — 单一 ORF 检测器，替代了原来的 3 套实现（DetectCds/FindOrfs/FindBestOrf）。
+
+```csharp
+var orfs = OrfFinder.FindAll(seq, new OrfOptions(
+    MinLengthBp: 300, RequireStop: true,
+    StrandSearch: Both, GeneticCode: code));
+// 返回 List<Orf>：1-based 基因组坐标 + Strand + Frame + LengthBp + Protein + HasStop
+```
+
+- 双链扫描 + 反向互补坐标映射在内部完成（调用方无需管 RC）
+- `SequenceReader.DetectCds` 是薄包装（委托 OrfFinder，保留 0-based 契约给 MutationAnalyzer）
+- `SequenceReader.ReadRegion(cds:true)` 用 OrfFinder 找双链最长 CDS，返回正义链序列
 
 ## validate-mutation
 
-`MutationAnalyzer` — 验证突变是否为真正的编码区突变。
-参考论文 PMID: 41278537。
+`MutationAnalyzer` — 验证突变编码状态。参考论文 PMID: 41278537。
+- SNV 模式：`--pos --ref --alt`
+- 蛋白变化名模式：`--gene TP53 --protein R175H`（自动解析到 nt 坐标）
+- 分类：MISSENSE / SYNONYMOUS / NONSENSE / NONCODING
+- 支持 `--table N`（遗传密码表）
 
-- 支持 MISSENSE / SYNONYMOUS / NONSENSE / NONCODING 分类
-- 坐标需要正确：`absCdsStart = cs + regionStart`（1-based），注意 off-by-one
-- 只支持 SNV，只检测最长 ORF
+## NCD 与系统发育
 
-## 错误处理
+`PhylogenyAnalyzer` 支持两种距离度量（`--method ncd|kmer`）：
+- **NCD**：Sequentia `Ncd.cs`，Deflate 压缩。对近缘序列更敏感。
+- **k-mer 组成距离**：`KmerComposition.DistanceMatrix`（Sequentia），Jensen-Shannon / Cosine。对中度分化更有区分度。
+- 两者交叉验证：一致 = 稳健；分歧 = 距离接近饱和，需精细方法。
 
-```csharp
-var err = ErrorResult.ValidateFile(filePath);
-if (err is not null) return err;  // file not found / invalid path
+## search 命令
 
-try { ... }
-catch (Exception ex) { return ErrorResult.FromException(ex); }
-```
+支持三种输入：
+- DNA 直接搜索（IUPAC 通配符 N/R/Y 等）
+- `--translate`：DNA→蛋白翻译后搜索（DNA 输入）
+- `--translate`：**蛋白直接搜索**（Protein 输入，用 AminoAcidHelper 解析模式）
 
-所有 analyzer 不抛异常，返回错误字符串。
+## 蛋白感知
 
-## 翻译
+- `report`：Protein 输入显示氨基酸组成（top 8 + 百分比），非 GC%
+- `search`：Protein 输入直接搜索，不跳过
+- `phylogeny`：NCD/k-mer 对蛋白序列有效（字母表无关）
 
-`TranslationTable.Translate(ReadOnlySpan<byte>)` — frame 固定 offset 0，无 frame 参数。
-要不同 frame 需先切片序列再传。
+## UniProt 搜索
 
-`TranslationTable.Standard` 数组 4096 元素，索引：`(b0 << 8) | (b1 << 4) | b2`。
+默认 `reviewed:true`（仅 Swiss-Prot 人工审核条目），大幅减少错误命中。
+结果显示基因名（gene:POLD1 → P28340, POLD1, Homo sapiens）。
 
 ## 测试
 
 - xunit，单项目 `BraidKit.Tests/`
-- 85 测试，全部 fast（无集成/网络依赖）
-- 覆盖 23 分析器的大部分路径
+- 139 测试，全部 fast（无集成/网络依赖）
+- 覆盖所有分析器 + 数据源 + IO + Sequentia 算法
 
 ## Gitignore 注意事项
 
 ```gitignore
 Samples/
-Samples/H5N1_study/
 ```
 
-Sequentia 已移出 gitignore（现在是仓库内的实际文件）。
+Sequentia 已移出 gitignore（仓库内的实际文件）。
