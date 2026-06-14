@@ -81,19 +81,7 @@ public sealed class BlastService : IBlastService
     {
         // NCBI's default format for CMD=Get is the human-readable Text report. We pass it through
         // verbatim — callers (CLI/MCP) handle truncation and presentation.
-        var queryParams = new Dictionary<string, string>
-        {
-            ["CMD"] = "Get",
-            ["RID"] = rid,
-            ["FORMAT_TYPE"] = "Text",
-            ["ALIGNMENTS"] = "0",       // let the per-RID submission control the count
-            ["DESCRIPTIONS"] = "0",
-            ["HITLIST_SIZE"] = "0",
-            ["TOOL"] = DefaultTool,
-        };
-        if (!string.IsNullOrEmpty(_email)) queryParams["EMAIL"] = _email;
-
-        var url = UrlBuilder.Build(BlastUrl, queryParams);
+        var url = BuildFetchUrl(rid, _email);
         return await _http.GetStringAsync(url, ct).ConfigureAwait(false);
     }
 
@@ -122,11 +110,32 @@ public sealed class BlastService : IBlastService
         return UrlBuilder.Build(BlastUrl, queryParams);
     }
 
-    /// <summary>Extract the RID from a Put response body. Returns null if no RID line is present.</summary>
+    /// <summary>
+    /// Extract the RID from a Put response body. Returns null if no RID line is present.
+    /// </summary>
     public static string? ParseRid(string body)
     {
         var m = RidPattern.Match(body);
         return m.Success ? m.Groups[1].Value : null;
+    }
+
+    /// <summary>
+    /// Build the CMD=Get fetch URL. Extracted as a pure function so tests can verify it does NOT
+    /// carry ALIGNMENTS/DESCRIPTIONS/HITLIST_SIZE — passing those as "0" (a prior bug) made NCBI
+    /// emit a bare parameter table with zero alignments. Fetch must honour the counts requested at
+    /// submit time; overriding here silently drops the results.
+    /// </summary>
+    public static string BuildFetchUrl(string rid, string email)
+    {
+        var queryParams = new Dictionary<string, string>
+        {
+            ["CMD"] = "Get",
+            ["RID"] = rid,
+            ["FORMAT_TYPE"] = "Text",
+            ["TOOL"] = DefaultTool,
+        };
+        if (!string.IsNullOrEmpty(email)) queryParams["EMAIL"] = email;
+        return UrlBuilder.Build(BlastUrl, queryParams);
     }
 
     /// <summary>

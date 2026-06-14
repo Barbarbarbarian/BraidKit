@@ -76,6 +76,33 @@ public class BlastServiceTests
         Assert.DoesNotContain("ENTREZ_QUERY=", url);
     }
 
+    // ── BuildFetchUrl ──
+
+    [Fact]
+    public void BuildFetchUrl_ContainsRequiredParams()
+    {
+        var url = BlastService.BuildFetchUrl("ABC123", "user@example.org");
+
+        Assert.Contains("CMD=Get", url);
+        Assert.Contains("RID=ABC123", url);
+        Assert.Contains("FORMAT_TYPE=Text", url);
+        Assert.Contains("TOOL=BraidKit", url);
+        Assert.Contains("EMAIL=user%40example.org", url);
+    }
+
+    [Fact]
+    public void BuildFetchUrl_OmitsCountParams_RegressionGuard()
+    {
+        // Regression: an earlier version passed ALIGNMENTS=0 / DESCRIPTIONS=0 / HITLIST_SIZE=0 at
+        // fetch time, which NCBI interprets as "emit zero alignments/descriptions/hits" — yielding
+        // a bare parameter table with no results. Fetch must honour the counts set at submit time.
+        var url = BlastService.BuildFetchUrl("ABC123", "");
+
+        Assert.DoesNotContain("ALIGNMENTS=", url);
+        Assert.DoesNotContain("DESCRIPTIONS=", url);
+        Assert.DoesNotContain("HITLIST_SIZE=", url);
+    }
+
     // ── ParseRid ──
 
     [Fact]
