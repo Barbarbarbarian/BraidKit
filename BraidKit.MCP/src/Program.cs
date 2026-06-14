@@ -11,6 +11,7 @@ builder.Services
 	.AddMcpServer()
 	.WithStdioServerTransport()
 	.WithTools<SequenceTools>()
-	.WithTools<BlastTools>();
+	.WithTools<BlastTools>()
+	.WithTools<ClinVarTools>();
 
 await builder.Build().RunAsync();

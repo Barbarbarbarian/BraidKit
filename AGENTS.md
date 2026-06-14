@@ -4,7 +4,7 @@
 
 ```bash
 dotnet build                         # 全量
-dotnet test                          # 171 xunit 测试
+dotnet test                          # 177 xunit 测试
 dotnet publish BraidKit.CLI -c Release -o dist  # AOT 原生单文件
 ```
 
@@ -102,6 +102,25 @@ NCBI BLAST 是**异步作业**：提交返回 RID → 轮询状态 → 就绪取
 
 **MCP 注意**：方法名 `BlastCheckStatus`（避免与 `BlastStatus` enum 冲突），用 `[McpServerTool(Name = "blast_status")]` 覆盖暴露名。
 
+## ClinVar 临床变异解读
+
+ClinVar 返回变异的**临床解读**（致病性/评审状态/关联疾病/基因组坐标），是 `validate-mutation`（验证编码状态）的天然补充。数据维度全是**变异**而非序列/文献，所以独立于 `ISequenceService`。
+
+- 接口 `IClinVarService`（`DataSource/IClinVarService.cs`）：`SearchAsync → ClinVarSearchResult`、`FetchAsync(id) → ClinVarRecord?`（同步，非异步作业，比 BLAST 简单）
+- 实现 `ClinVarService` 走 NCBI E-utilities（esearch + esummary，`db=clinvar`）——和 `NcbiService` 同一套传输层，但专门解析 ClinVar 的变体中心 schema
+- 构造通过 `ServiceFactory.CreateClinVarService(http)`（独立 Factory 方法，仿 BLAST，不塞进 `KnownDatabases`/`ISequenceService` switch）
+
+**数据模型 `ClinVarRecord`**（不是 `SeqRecord`/文献 Article）：`VariationId`/`Title`/`GeneSymbol`/`ProteinChange`/`CdnaChange`/`ClinicalSignificance`/`ReviewStatus`/`LastEvaluated`/`Conditions`/`Chromosome`/`Start`/`Stop`/`Assembly`/`Accession`/`Url`。
+
+**解析要点**（`ClinVarService.ParseRecord`）：分类回退 `germline_classification → clinical_impact_classification → oncogenicity_classification`（一个变异只有其中之一）；坐标优先 `display_start/display_stop`（精确，exome-friendly），回退 `start/stop`；疾病从 `classification.trait_set[].trait_name` 收集。
+
+**迁移自 GalenQ 并重新建模**：GalenQ 把 ClinVar 强行塞进文献 `Article` 模型（`Journal="Pathogenic"`、`Pmid=变异UID` 等语义扭曲）。BraidKit 这边用专门的 `ClinVarRecord`，字段就是 ClinVar 真实维度。底层 esearch/esummary 调用契约不变（NCBI 标准 E-utilities，db=clinvar）。
+
+**429 限流处理**：抛 `InvalidOperationException` 带明确提示（3 req/s 无 API key，建议设 NCBI API key 提升到 10 req/s）。CLI/MCP 的 try/catch 会把这个异常转成用户可读消息。
+
+**测试**（`ClinVarServiceTests`，**mock HTTP 集成测试**——BraidKit 第一个）：内嵌 `MockHttpHandler` 按 esearch/esummary URL 分流响应，喂 TP53 R175H 真实样本。这是刻意打破"纯结构测试"约定的例外——ClinVar 99% 的价值在 JSON 嵌套解析正确性上，纯结构覆盖不到。其他数据源（NcbiService/EnsemblService）仍未测试。
+
+
 ## NCD 与系统发育
 
 `PhylogenyAnalyzer` 支持两种距离度量（`--method ncd|kmer`）：
@@ -140,7 +159,7 @@ CLI/MCP 参数：`--simple`（回退）、`--min-anchor`（默认 16，越小越
 ## 测试
 
 - xunit，单项目 `BraidKit.Tests/`
-- 171 测试，全部 fast（无集成/网络依赖）
+- 177 测试，全部 fast（无真实网络依赖；ClinVar 用 mock HTTP，其余纯结构）
 - 覆盖所有分析器 + 数据源 + IO + Sequentia 算法
 
 ## Gitignore 注意事项

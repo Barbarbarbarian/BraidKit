@@ -921,10 +921,104 @@ blastFetchCmd.SetAction(async (parseResult, token) =>
 });
 rootCmd.Subcommands.Add(blastFetchCmd);
 
+// --- clinvar-search ---
+// ClinVar clinical variant interpretations. Complements validate-mutation: after validating the
+// coding effect of a variant, this answers "is it clinically pathogenic, and for which diseases?".
+var clinvarSearchCmd = new Command("clinvar-search", "Search ClinVar for clinical variant interpretations");
+var cvQueryArg = new Argument<string>("query") { Description = "ClinVar query, e.g. \"TP53 R175H\", \"BRCA1 c.5266dupC\"" };
+var cvMaxOpt = new Option<int>("--max", "-m") { DefaultValueFactory = _ => 20, Description = "Maximum results" };
+var cvSortOpt = new Option<string?>("--sort", "-s") { Description = "Sort key (e.g. relevance, last_evaluated)" };
+var cvOffsetOpt = new Option<int>("--offset") { DefaultValueFactory = _ => 0, Description = "Result offset for pagination" };
+clinvarSearchCmd.Arguments.Add(cvQueryArg);
+clinvarSearchCmd.Options.Add(cvMaxOpt);
+clinvarSearchCmd.Options.Add(cvSortOpt);
+clinvarSearchCmd.Options.Add(cvOffsetOpt);
+clinvarSearchCmd.SetAction(async (parseResult, token) =>
+{
+    var query = parseResult.GetValue(cvQueryArg)!;
+    var max = parseResult.GetValue(cvMaxOpt);
+    var sort = parseResult.GetValue(cvSortOpt);
+    var offset = parseResult.GetValue(cvOffsetOpt);
+
+    var service = CreateClinVarService();
+    ClinVarSearchResult result;
+    try
+    {
+        result = await service.SearchAsync(new ClinVarRequest
+        {
+            Query = query,
+            MaxResults = max,
+            Sort = sort,
+            Offset = offset,
+        }, token);
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"Error: {ex.Message}");
+        return;
+    }
+
+    if (result.Records.Count == 0)
+    {
+        Console.Error.WriteLine("No ClinVar variants found.");
+        return;
+    }
+
+    Console.WriteLine($"Found {result.TotalCount} variants (showing {result.Records.Count})\n");
+    for (int i = 0; i < result.Records.Count; i++)
+    {
+        var r = result.Records[i];
+        Console.WriteLine($"{i + 1}. {r.VariationId}");
+        if (r.Title is not null) Console.WriteLine($"   Title:     {r.Title}");
+        if (r.GeneSymbol is not null) Console.WriteLine($"   Gene:      {r.GeneSymbol}");
+        if (r.ProteinChange is not null) Console.WriteLine($"   Protein:   {r.ProteinChange}");
+        if (r.CdnaChange is not null) Console.WriteLine($"   cDNA:      {r.CdnaChange}");
+        if (r.ClinicalSignificance is not null) Console.WriteLine($"   ClinSig:   {r.ClinicalSignificance}");
+        if (r.ReviewStatus is not null) Console.WriteLine($"   Review:    {r.ReviewStatus}");
+        if (r.Conditions.Count > 0) Console.WriteLine($"   Conditions:{string.Join("; ", r.Conditions)}");
+        if (r.Chromosome is not null)
+            Console.WriteLine($"   Location:  {r.Assembly ?? "?"}, chr{r.Chromosome}:{r.Start}-{r.Stop}");
+        if (r.Url is not null) Console.WriteLine($"   URL:       {r.Url}");
+        Console.WriteLine();
+    }
+});
+rootCmd.Subcommands.Add(clinvarSearchCmd);
+
+// --- clinvar-fetch ---
+var clinvarFetchCmd = new Command("clinvar-fetch", "Fetch a single ClinVar variant by its variation ID");
+var cvIdArg = new Argument<string>("variation-id") { Description = "ClinVar variation UID (e.g. 1277778)" };
+clinvarFetchCmd.Arguments.Add(cvIdArg);
+clinvarFetchCmd.SetAction(async (parseResult, token) =>
+{
+    var id = parseResult.GetValue(cvIdArg)!;
+    var service = CreateClinVarService();
+
+    ClinVarRecord? record;
+    try
+    {
+        record = await service.FetchAsync(id, token);
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"Error: {ex.Message}");
+        return;
+    }
+
+    if (record is null)
+    {
+        Console.Error.WriteLine($"ClinVar variant not found: {id}");
+        return;
+    }
+    Console.WriteLine(record);
+});
+rootCmd.Subcommands.Add(clinvarFetchCmd);
+
 // --- helpers ---
 static ISequenceService? CreateService(string db) => ServiceFactory.Create(db, new HttpClient());
 
 static IBlastService CreateBlastService() => ServiceFactory.CreateBlastService(new HttpClient());
+
+static IClinVarService CreateClinVarService() => ServiceFactory.CreateClinVarService(new HttpClient());
 
 static string SanitizeFilename(string accession)
 {

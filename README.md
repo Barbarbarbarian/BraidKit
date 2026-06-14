@@ -2,7 +2,7 @@
 
 **Everything is a sequence.** BraidKit 把通用序列分析算法（压缩距离、k-mer 组成、后缀数组、BPE 分词……）应用于生物序列——从 [BinToolkit](https://github.com/Barbarbarbarian/BinToolkit)（二进制逆向分析工具）共享核心算法库 [Sequentia](Sequentia/)，验证"DNA、二进制、语言本质都是符号序列"这一统一视角。
 
-CLI + MCP Server 双接口，171 单元测试，.NET 10 AOT 原生编译，零外部依赖。
+CLI + MCP Server 双接口，177 单元测试，.NET 10 AOT 原生编译，零外部依赖。
 
 ---
 
@@ -80,6 +80,25 @@ braidkit blast-fetch ABC1234567-ENZ5W3T0001 > result.txt
 
 NCBI 使用规范：每次请求自动带 `TOOL=BraidKit`；建议设 `BRAIDKIT_BLAST_EMAIL` 环境变量（NCBI 要求联系方式）；同 RID 轮询 ≥60s；软配额 ~100 次/24h/IP。
 
+### 🏥 ClinVar 临床变异解读
+
+`validate-mutation` 告诉你"这是个错义突变"——`clinvar-search` 补上**临床那一环**：这个突变致病吗？被专家评审过吗？关联什么疾病？基因组坐标在哪？底层走 NCBI E-utilities（db=clinvar），数据维度包括临床意义（Pathogenic/Benign…）、评审状态、关联疾病、cDNA/蛋白变化、染色体坐标。
+
+```bash
+# 查 TP53 R175H 经典热点
+braidkit clinvar-search "TP53 R175H"
+# → 1277778  NM_000546.6(TP53):c.524G>A (p.Arg175His)
+#   ClinSig:  Pathogenic
+#   Review:   reviewed by expert panel
+#   Conditions: Li-Fraumeni syndrome; Breast cancer
+#   Location: GRCh38, chr17:7675088-7675088
+
+# 按 ClinVar UID 取单条详情
+braidkit clinvar-fetch 1277778
+```
+
+典型工作流：`validate-mutation`（验证编码状态）→ `clinvar-search`（查临床解读）。本功能从 [GalenQ](https://github.com/Barbarbarbarian/GalenQ) 迁移并重新建模——ClinVar 的真实维度是变异（基因/临床意义/疾病），而非文献，所以这里用专门的 `ClinVarRecord` 而非通用文献模型。
+
 ### 🤖 AI Agent 集成
 
 MCP Server 暴露全部工具 + Claude Skill 模板([SkillTemplate/](SkillTemplate/))，让 AI 直接分析序列：
@@ -95,6 +114,8 @@ MCP Server 暴露全部工具 + Claude Skill 模板([SkillTemplate/](SkillTempla
 | 类别 | 工具 | 说明 |
 |------|------|------|
 | **变异** | `validate-mutation` | 突变编码状态验证(SNV + 蛋白变化名)`--table` |
+| | `clinvar-search` | 查 ClinVar 临床变异解读(致病性/疾病/坐标) |
+| | `clinvar-fetch` | 按 ClinVar UID 取单条变异详情 |
 | | `seq-diff` | 两序列差异检测：默认锚点对齐(indel 容忍)`--simple`回退逐位置 `--translate` |
 | | `locate` | 氨基酸位置 → DNA 坐标映射 |
 | **翻译** | `translate` | DNA→蛋白翻译 `--table 1\|2` `--cds` |

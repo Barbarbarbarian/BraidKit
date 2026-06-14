@@ -27,4 +27,12 @@ public static class ServiceFactory
     /// Caller owns <paramref name="http"/> (CLI: per-call; MCP: shared singleton).
     /// </summary>
     public static IBlastService CreateBlastService(HttpClient http) => new BlastService(http);
+
+    /// <summary>
+    /// Construct the ClinVar client. Like BLAST, ClinVar does not fit <c>ISequenceService</c>: it
+    /// returns variant interpretations (clinical significance / conditions / coordinates), not
+    /// fetchable sequences, and is the natural complement to <c>validate-mutation</c>. Exposed here
+    /// so CLI and MCP cannot drift on construction.
+    /// </summary>
+    public static IClinVarService CreateClinVarService(HttpClient http) => new ClinVarService(http);
 }
