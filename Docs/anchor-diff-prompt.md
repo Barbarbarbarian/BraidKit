@@ -4,11 +4,11 @@
 
 BinToolkit 和 BraidKit 共享算法库 Sequentia。当前的序列差异比较工具（`Sequentia/Core/SequenceDiff.cs` + `BinToolkit/src/Search/BinaryComparer.cs`）使用**纯逐位置比较**——逐字节/逐碱基对比，不处理插入/缺失（indel）。
 
-这在"同一二进制的两个 build、只在几个 offset 上 patch 了字节"的场景下工作正常。但在以下场景**完全失效**：
+这在"同一二进制的两个 build、只在几个 offset 上 patch 了字节"的场景下工作正常。但在以下场景**失效**：
 
-- 生物序列比较（indel 无处不在）：SARS-CoV-2 与 RaTG13 实际 96% 一致，但逐位置比较报出 27% identity——因为一个 indel 后所有位置全部错移。
-- 不同版本的二进制（新增/删除了函数或段）：同样导致 offset 全移。
-- 恶意软件变体对比（packer 插入 stub）：同上。
+- **生物序列比较**：序列中部一个 1kb 的 indel（缺失/插入）会让后半段所有位点的逐位置比较全部错移——原本 96% 一致的后半段在逐位置比较中匹配率暴跌至接近随机（~25%）。
+- **不同版本的二进制**（新增/删除了函数或段）：同样导致 offset 全移。
+- **恶意软件变体对比**（packer 插入 stub）：同上。
 
 需要一个新的差异分析算法，正确处理 indel，对两个域（二进制 + 生物）都有效。
 
@@ -42,11 +42,24 @@ BinToolkit 和 BraidKit 共享算法库 Sequentia。当前的序列差异比较�
 
 ### Step 3: 分类间隙
 
-骨架锚点之间的间隙分三类：
-- **Match**: 锚点本身（A 和 B 完全一致的段）
-- **Replace**: A 和 B 都有内容但不匹配（可进一步逐位置比较，给出 substitution count）
-- **Insert**: 只在 B 有（A 缺失）——相对于 A，B 插入了这段
-- **Delete**: 只在 A 有（B 缺失）——相对于 A，B 删除了这段
+两个相邻锚点之间，A 的间隙长 `aGap = aStart_next - aEnd_prev - 1`，B 的间隙长 `bGap = bStart_next - bEnd_prev - 1`。
+
+**间隙分类规则**：
+
+| 条件 | 分类 |
+|------|------|
+| aGap == 0, bGap == 0 | 无间隙（两锚点相邻） |
+| aGap == 0, bGap > 0 | **Insert**（B 多出 bGap 字节） |
+| aGap > 0, bGap == 0 | **Delete**（A 多出 aGap 字节） |
+| aGap == bGap > 0 | **Replace**（逐位置比较 aGap 字节，统计 mismatch 数） |
+| aGap ≠ bGap, 都 > 0 | **混合间隙**，拆为两段（见下） |
+
+**混合间隙拆分规则**（V1 贪心左对齐，不做 gap 内 DP）：
+1. 对公共长度部分 `commonLen = min(aGap, bGap)` 逐位置比较 → 不匹配的计入 Replace 的 mismatch 数。
+2. 长度差 `|aGap - bGap|` 部分：A 多出算 **Delete**，B 多出算 **Insert**。
+3. 输出为一个 Replace 段（长 commonLen）+ 一个 Delete 或 Insert 段（长 |aGap - bGap|）。
+
+示例：A 间隙 35bp、B 间隙 5bp → Replace(5bp, 3 mismatches) + Delete(30bp)。
 
 ## 关键定义：Overall Identity
 
@@ -149,6 +162,11 @@ public static class AnchorDiff
 
 5. **同一序列**（identical）：
    - 期望：1 个 Match（全长），identity 100%，无 Insert/Delete/Replace
+
+6. **混合间隙**（Replace + Delete 组合）：
+   - 构造 1000bp 序列 A，构造 B：在中段（位置 500 附近）删 30bp + 改 5bp
+   - 期望：中段输出 Replace(5bp, 含 mismatch) + Delete(30bp)，前后各 Match 段
+   - 验证 mixed-gap 拆分规则：公共长度逐位比，长度差归 Delete
 
 ## 约束
 
