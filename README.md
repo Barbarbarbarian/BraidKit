@@ -1,109 +1,134 @@
 # BraidKit
 
-基因序列分析工具包。提供 CLI 和 MCP Server 双接口，内置 23+ 分析工具。基于 .NET 10 AOT 原生编译。
+**Everything is a sequence.** BraidKit 把通用序列分析算法（压缩距离、k-mer 组成、后缀数组、BPE 分词……）应用于生物序列——从 [BinToolkit](https://github.com/Barbarbarbarian/BinToolkit)（二进制逆向分析工具）共享核心算法库 [Sequentia](Sequentia/)，验证"DNA、二进制、语言本质都是符号序列"这一统一视角。
 
-## 安装
+CLI + MCP Server 双接口，140+ 单元测试，.NET 10 AOT 原生编译，零外部依赖。
 
-```bash
-git clone https://github.com/anomalyco/BraidKit.git
-cd BraidKit
+---
 
-# 构建（需要 .NET 10 SDK）
-dotnet build
+## 亮点
 
-# 发布为单文件 AOT 原生二进制
-dotnet publish BraidKit.CLI -c Release -o dist
-./dist/BraidKit
-```
+### 🔬 突变编码状态验证（`validate-mutation`）
 
-## 用法
-
-### 快速入门
+**自动定位密码子 → 翻译 → 分类 synonymous/missense/nonsense**。支持两种模式：直接指定碱基变化（`--pos --ref --alt`），或按蛋白变化名自动解析（`--gene TP53 --protein R175H`）。
 
 ```bash
-# 基础统计
-braidkit report  sequence.fasta --cds
+# TP53 R175H —— 经典错义突变
+braidkit validate-mutation tp53.fasta --gene TP53 --protein R175H --cds
+# → Codon #175  CGC→CAC  R(Arg)→H(His)  MISSENSE
 
-# 翻译
-braidkit translate  sequence.fasta --frame 2 --cds
-
-# 分析工具
-braidkit ncd  seq1.fasta seq2.fasta seq3.fasta
-braidkit pmi  sequence.fasta --mode bpe
-braidkit seq-diff  a.fasta -b b.fasta --translate --cds
-
-# 生物信息
-braidkit locate  ha.fasta --aa 339 --cds
-braidkit search  ha.fasta "REKRRKR" --translate --cds
-
-# 突变验证（肿瘤基因）
-braidkit validate-mutation  tp53.fasta --pos 666 --ref G --alt A --cds --start 143
+# H5N1 PB2 E627K —— 哺乳动物适应标志筛查
+braidkit validate-mutation pb2.fasta --gene PB2 --protein E627K --cds
+# → Warning: expected E at codon 627, found K  ← 检出适应突变
 ```
 
-### 环境变量
+实战:对 6 条 H5N1 PB2 序列批量筛查,2 条检出 E627K 哺乳动物适应型,与文献一致。
+
+### 🧬 可注入遗传密码（`--table`）
+
+线粒体/叶绿体用不同的"码表"。BraidKit 支持 NCBI 标准码(1)和脊椎动物线粒体码(2),自动从 GenBank `/transl_table=` 识别或手动 `--table` 指定。
 
 ```bash
-export BRAIDKIT_CDS=1    # 全局开启 CDS 自动检测
-export BRAIDKIT_FRAME=2  # 默认阅读框 2
-
-braidkit translate ha.fasta  # 等同 --frame 2 --cds
+# 人类线粒体基因组 ND5 基因
+braidkit translate mito.fasta --cds --table 1   # 标准码(错): 603bp 截短
+braidkit translate mito.fasta --cds --table 2   # 线粒体码(对): 1,821bp 完整
 ```
 
-## 功能介绍
+### 🌳 双方法无比对系统发育（`phylogeny`）
+
+两种独立距离——**NCD 压缩距离**(近重复序列敏感)和 **k-mer 组成距离**(中度分化序列更有区分度)——用同一棵 UPGMA 树交叉验证。
+
+```bash
+braidkit phylogeny seq1.fasta seq2.fasta seq3.fasta --method kmer --k 6
+braidkit phylogeny seq1.fasta seq2.fasta seq3.fasta --method ncd
+# 两种方法的分歧本身是信号:一致 = 稳健;分歧 = 距离接近饱和,需精细方法
+```
+
+### 🤖 AI Agent 集成
+
+MCP Server 暴露全部工具 + Claude Skill 模板([SkillTemplate/](SkillTemplate/))，让 AI 直接分析序列：
+
+```
+"帮我筛查这批 H5N1 PB2 序列的 E627K 突变"  → AI 调用 validate-mutation 批量执行
+```
+
+---
+
+## 工具一览
 
 | 类别 | 工具 | 说明 |
 |------|------|------|
-| **组成** | `kmer` | k-mer 频率、熵、Zipf 幂律 |
-| | `gc-profile` | GC 含量滑动窗口 |
-| | `complement` | 反向互补链 |
-| **变异** | `validate-mutation` | 突变编码状态验证（肿瘤基因注释质控） |
-| | `seq-diff` | 两条序列差异检测（含蛋白级 --translate） |
-| | `locate` | 氨基酸→DNA 坐标映射 |
-| | `fingerprint` | MD5/SHA256 哈希指纹 |
-| **周期性** | `autocorr` | 自相关与周期性检测 |
-| | `spectral-entropy` | 频谱熵与 1/f 噪声 |
-| | `wavelet` | 小波多分辨率分析 |
-| **模式发现** | `pmi` | 逐点互信息（BPE、单/多尺度） |
+| **变异** | `validate-mutation` | 突变编码状态验证(SNV + 蛋白变化名)`--table` |
+| | `seq-diff` | 两序列差异检测(含蛋白级 `--translate`) |
+| | `locate` | 氨基酸位置 → DNA 坐标映射 |
+| **翻译** | `translate` | DNA→蛋白翻译 `--table 1\|2` `--cds` |
+| | `orf` | 六框 ORF 扫描(双链, `--table`) |
+| | `codon-usage` | 密码子使用偏倚 + RSCU `--table` |
+| **系统发育** | `phylogeny` | UPGMA 树(Newick) `--method ncd\|kmer` |
+| | `ncd` | 压缩距离矩阵 |
+| **统计** | `report` | 一键报告(组成/熵/密码子/ORF) |
+| | `kmer` | k-mer 频率、条件熵、Zipf 幂律 |
+| | `gc-profile` | GC 滑动窗口 |
+| | `entropy` | 香农熵 + 频谱熵 + 1/f 噪声 |
+| | `autocorr` | 自相关周期检测 |
+| | `fingerprint` | MD5/SHA256 |
+| **模式发现** | `pmi` | 逐点互信息(BPE/多尺度) |
 | | `bpe` | BPE 分词基序发现 |
 | | `lz` | LZ 字典重复分析 |
-| | `repeats` | 串联重复检测 |
-| | `run-length` | 同聚物游程分析 |
-| **生物** | `translate` | DNA/RNA→蛋白翻译 |
-| | `orf` | 六框开放阅读框扫描 |
-| | `codon-usage` | 密码子使用偏倚 |
-| | `search` | IUPAC 模式搜索（含翻译搜索） |
-| **系统发育** | `ncd` | 归一化压缩距离矩阵（Brotli 压缩） |
-| | `phylogeny` | UPGMA 系统发育树（Newick） |
-| **综合分析** | `report` | 一键报告（8 行/序列） |
+| | `repeats` | 串联重复(后缀数组) |
+| | `search` | IUPAC 模式搜索(含翻译搜索) |
+| | `complement` | 反向互补链 |
+| | `wavelet` | 小波多分辨率分析 |
+| | `run-length` | 同聚物游程 |
+| **数据获取** | `search-seq` | 搜索 NCBI/Ensembl/UniProt/cBioPortal |
+| | `fetch-seq` | 下载序列(FASTA) |
+
+`--cds` 自动检测最长 ORF 并裁剪 UTR;`--table` 选择遗传密码;`--translate` 在蛋白层面分析。
+
+---
+
+## 快速上手
+
+```bash
+# 构建
+dotnet build
+
+# 基础统计 + CDS 检测
+braidkit report sequence.fasta --cds
+
+# 翻译(指定线粒体码表)
+braidkit translate mito.fasta --cds --table 2
+
+# 系统发育(k-mer 组成距离)
+braidkit phylogeny *.fasta --method kmer --k 6
+
+# 从 NCBI 下载序列
+braidkit fetch-seq ncbi NC_045512.2 outdir/
+
+# 突变验证
+braidkit validate-mutation tp53.fasta --pos 666 --ref G --alt A --cds --start 143
+```
 
 ## 架构
 
 ```
 BraidKit.CLI/      ← System.CommandLine 前端
-BraidKit.MCP/      ← MCP Server 接口
-BraidKit.Core/     ← 分析引擎（23 分析器）
-Sequentia/         ← 向量化序列算法库（Brotli NCD、后缀数组等）
+BraidKit.MCP/      ← MCP Server(全部工具暴露给 AI agent)
+BraidKit.Core/     ← 分析引擎 + 数据源 + IO
+Sequentia/         ← 共享算法库(NCD、FFT、后缀数组、BPE、小波、PMI…)
 ```
 
-三层分离，Core 零外部依赖（纯 BCL），AOT 原生编译。
+三层分离。Core 零外部依赖(纯 BCL)。Sequentia 与 [BinToolkit](https://github.com/Barbarbarbarian/BinToolkit) 共享——同一套算法同时服务 DNA 和二进制分析。
 
-## 构建要求
+## 构建
 
 - .NET 10 SDK
 - macOS ARM64 / Linux x64
-- `dotnet build` 即可，Sequentia 已纳入版本控制（无需额外配置）
+- `dotnet build` 即可
 
 ## 致谢
 
-BraidKit 依赖以下公共数据资源，它们的持续运营由全球纳税人和资助机构共同支持：
-
-- **NCBI** (GenBank、RefSeq) — 美国国立生物技术信息中心，由美国国家医学图书馆资助
-- **Ensembl** — 欧洲生物信息学研究所 (EMBL-EBI) 维护
-- **UniProt** — 由欧洲生物信息学研究所、瑞士生物信息学研究所、蛋白质信息资源 (PIR) 联合维护
-- **cBioPortal** — 纪念斯隆凯特琳癌症中心、纽约基因组中心等机构维护
-- **TCGA** (The Cancer Genome Atlas) — 由美国国家癌症研究所 (NCI) 和国家人类基因组研究所 (NHGRI) 资助
-
-BraidKit 本身是研究工具，而非数据来源。上述数据库才是真正的知识提供者。
+BraidKit 依赖以下公共数据资源：[NCBI](https://www.ncbi.nlm.nih.gov/) (GenBank/RefSeq)、[Ensembl](https://www.ensembl.org/)、[UniProt](https://www.uniprot.org/)、[cBioPortal](https://www.cbioportal.org/) (TCGA)。这些数据库才是真正的知识提供者。
 
 ## 许可
 
