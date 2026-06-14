@@ -22,3 +22,4 @@ Thumbs.db
 ## Symlink to external project (not tracked)
 # Sequentia 现在是实际文件，不再通过 gitignore 排除
 # 用 sync-sequentia.sh 从 BinToolkit 同步
+Docs/anchor-diff-prompt.md
