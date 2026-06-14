@@ -654,15 +654,22 @@ msCmd.SetAction(parseResult =>
 rootCmd.Subcommands.Add(msCmd);
 
 // --- seq-diff ---
-var sdCmd = new Command("seq-diff", "Compare two sequences and show differences");
+// Default = anchor-based indel-tolerant diff (AnchorDiff). Use --simple for the legacy
+// positional comparison, which is exact for equal-length sequences with substitutions only but
+// collapses once an indel shifts everything downstream.
+var sdCmd = new Command("seq-diff", "Compare two sequences (default: anchor-based indel-tolerant diff)");
 var sdFileAArg = new Argument<string>("file-a") { Description = "First FASTA/FASTQ file" };
 var sdFileBOpt = new Option<string?>("--file-b", "-b") { Description = "Second file (omit for self-comparison)" };
-var sdCtxOpt = new Option<int>("--context", "-c") { DefaultValueFactory = _ => 10, Description = "Context bases around differences" };
+var sdCtxOpt = new Option<int>("--context", "-c") { DefaultValueFactory = _ => 10, Description = "Context bases around differences (simple mode only)" };
 var sdTransOpt = new Option<bool>("--translate", "-t") { DefaultValueFactory = _ => false, Description = "Compare translated protein sequences" };
+var sdSimpleOpt = new Option<bool>("--simple") { DefaultValueFactory = _ => false, Description = "Use positional comparison (no indel tolerance)" };
+var sdMinAnchorOpt = new Option<int>("--min-anchor") { DefaultValueFactory = _ => 16, Description = "Min anchor length for anchor diff (default mode). Lower = more sensitive, slower" };
 sdCmd.Arguments.Add(sdFileAArg);
 sdCmd.Options.Add(sdFileBOpt);
 sdCmd.Options.Add(sdCtxOpt);
 sdCmd.Options.Add(sdTransOpt);
+sdCmd.Options.Add(sdSimpleOpt);
+sdCmd.Options.Add(sdMinAnchorOpt);
 sdCmd.Options.Add(regionStartOpt);
 sdCmd.Options.Add(regionEndOpt);
 sdCmd.Options.Add(cdsOpt);
@@ -675,7 +682,9 @@ sdCmd.SetAction(parseResult =>
     var end = parseResult.GetValue(regionEndOpt);
     var cds = parseResult.GetValue(cdsOpt);
     var translate = parseResult.GetValue(sdTransOpt);
-    Console.WriteLine(SequenceDiffAnalyzer.Analyze(fileA, fileB, ctx, start, end, cds, translate));
+    var simple = parseResult.GetValue(sdSimpleOpt);
+    var minAnchor = parseResult.GetValue(sdMinAnchorOpt);
+    Console.WriteLine(SequenceDiffAnalyzer.Analyze(fileA, fileB, ctx, start, end, cds, translate, simple, minAnchor));
 });
 rootCmd.Subcommands.Add(sdCmd);
 

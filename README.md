@@ -2,7 +2,7 @@
 
 **Everything is a sequence.** BraidKit 把通用序列分析算法（压缩距离、k-mer 组成、后缀数组、BPE 分词……）应用于生物序列——从 [BinToolkit](https://github.com/Barbarbarbarian/BinToolkit)（二进制逆向分析工具）共享核心算法库 [Sequentia](Sequentia/)，验证"DNA、二进制、语言本质都是符号序列"这一统一视角。
 
-CLI + MCP Server 双接口，140+ 单元测试，.NET 10 AOT 原生编译，零外部依赖。
+CLI + MCP Server 双接口，171 单元测试，.NET 10 AOT 原生编译，零外部依赖。
 
 ---
 
@@ -44,6 +44,22 @@ braidkit phylogeny seq1.fasta seq2.fasta seq3.fasta --method ncd
 # 两种方法的分歧本身是信号:一致 = 稳健;分歧 = 距离接近饱和,需精细方法
 ```
 
+### 🧬 锚点对齐差异分析（indel 容忍）
+
+`seq-diff` 默认用 **锚点对齐**（rolling-hash 找精确匹配锚点 → LIS 串链 → 间隙分类为 Match/Replace/Insert/Delete）。旧版逐位置比较在序列中部一个 1kb indel 之后会全部错移——后半段原本 96% 一致的区域暴跌至随机；锚点对齐正确处理插入/缺失，indel 不计入 identity 分母，与冠状病毒文献"96% nucleotide identity"口径一致。算法共享自 [BinToolkit](https://github.com/Barbarbarbarian/BinToolkit)（同一份 Sequentia，也用于二进制逆向的 patch/build diff）。
+
+```bash
+# 默认:锚点对齐(indel 容忍)——同源基因组、病毒变体比较的正确选择
+braidkit seq-diff sarscov2.fasta ratg13.fasta --min-anchor 16
+# → Overall identity: 96.2% (over aligned regions)
+# → Insert 12bp (furin 位点) + 少量 Replace
+
+# --simple 回退逐位置比较:仅适合等长序列、只有替换的场景
+braidkit seq-diff ref.fasta sample.fasta --simple
+```
+
+`--translate` 时在蛋白层面比较；`--simple` 路径的 identity 是位置匹配率（不含 indel 容忍）。
+
 ### 🔍 在线 BLAST（异步作业模型）
 
 **手里有条序列，想知道它是什么/像谁？** 现有的 `search-seq`/`fetch-seq` 是按 ID/关键词查；BLAST 填补的是**按序列查相似序列**这个缺口。NCBI BLAST 是异步作业：提交返回 RID，轮询状态，就绪后取报告。三个命令刻意分开，让你（或 AI Agent）提交后去干别的事，过一会再来取——RID 跨进程/跨会话可复用。
@@ -79,7 +95,7 @@ MCP Server 暴露全部工具 + Claude Skill 模板([SkillTemplate/](SkillTempla
 | 类别 | 工具 | 说明 |
 |------|------|------|
 | **变异** | `validate-mutation` | 突变编码状态验证(SNV + 蛋白变化名)`--table` |
-| | `seq-diff` | 两序列差异检测(含蛋白级 `--translate`) |
+| | `seq-diff` | 两序列差异检测：默认锚点对齐(indel 容忍)`--simple`回退逐位置 `--translate` |
 | | `locate` | 氨基酸位置 → DNA 坐标映射 |
 | **翻译** | `translate` | DNA→蛋白翻译 `--table 1\|2` `--cds` |
 | | `orf` | 六框 ORF 扫描(双链, `--table`) |

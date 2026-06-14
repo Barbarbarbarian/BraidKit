@@ -354,16 +354,18 @@ internal class SequenceTools
         => McpOutput.Truncate(MorphStemAnalyzer.Analyze(filePath, vocabSize, minOccurrence, minStemLength, topN, start, end, cds));
 
     [McpServerTool]
-    [Description("序列差异检测。比较两条序列，显示差异区域及上下文。可用于变异位点检测、同源序列比较。translate=true 时比较翻译后的蛋白序列。")]
+    [Description("序列差异检测。默认用锚点对齐（indel 容忍）——正确处理插入/缺失，适合基因组 indel、同源序列比较。simple=true 回退到逐位置比较（仅适合等长序列、只有替换的场景，indel 会导致后半段全部错位）。translate=true 时比较翻译后的蛋白序列。")]
     public string SeqDiff(
         [Description("第一条序列 FASTA/FASTQ 文件路径")] string fileA,
         [Description("第二条序列文件（省略则自比较）")] string? fileB = null,
-        [Description("差异区域上下文碱基数（默认 10）")] int context = 10,
+        [Description("差异区域上下文碱基数（默认 10，仅 simple 模式）")] int context = 10,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
         [Description("区域结束（1-based，0=全序列）")] int end = 0,
         [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false,
-        [Description("比较翻译后的蛋白质序列")] bool translate = false)
-        => McpOutput.Truncate(SequenceDiffAnalyzer.Analyze(fileA, fileB, context, start, end, cds, translate));
+        [Description("比较翻译后的蛋白质序列")] bool translate = false,
+        [Description("回退到逐位置比较（不容忍 indel）")] bool simple = false,
+        [Description("锚点最小长度（默认 16，仅默认模式）。越小越敏感越慢")] int minAnchor = 16)
+        => McpOutput.Truncate(SequenceDiffAnalyzer.Analyze(fileA, fileB, context, start, end, cds, translate, simple, minAnchor));
 
     [McpServerTool]
     [Description("定位氨基酸在 DNA/RNA 序列中的位置。自动寻找最长 ORF，显示目标氨基酸的密码子坐标和翻译上下文。")]

@@ -13,6 +13,7 @@ Sequentia 是一个通用的、免训练、单序列可运行的符号序列分�
 | [EditDistance](#editdistance) | `Core/EditDistance.cs` | 有界 Levenshtein 编辑距离 |
 | [DisjointSet](#disjointset) | `Core/DisjointSet.cs` | 并查集（路径压缩 + 按秩合并） |
 | [SequenceDiff](#sequencediff) | `Core/SequenceDiff.cs` | 序列差异检测与分组 |
+| [AnchorDiff](#anchordiff) | `Core/AnchorDiff.cs` | 锚点对齐差异分析（indel 容忍） |
 | [RealFft](#realfft) | `Core/RealFft.cs` | 实 FFT/IFFT/功率谱/频谱熵 |
 | [LzTokenizer](#lztokenizer) | `Core/LzTokenizer.cs` | LZ78/LZW/LZ77 字典解析 |
 | [WaveletTransform](#wavelettransform) | `Core/WaveletTransform.cs` | 离散小波变换（Haar + Daubechies-4） |
@@ -33,6 +34,7 @@ Sequentia 是一个通用的、免训练、单序列可运行的符号序列分�
 | [IndexOfCoincidence](#indexofcoincidence) | `Analysis/IndexOfCoincidence.cs` | 符合指数 |
 | [PermutationEntropy](#permutationentropy) | `Analysis/PermutationEntropy.cs` | 排列熵 |
 | [Ncd](#ncd) | `Analysis/Ncd.cs` | 归一化压缩距离 |
+| [KmerComposition](#kmercomposition) | `Analysis/KmerComposition.cs` | k-mer 组成距离（免比对系统发育） |
 | [FormatPhylogeny](#formatphylogeny) | `Analysis/FormatPhylogeny.cs` | UPGMA 聚类 + Newick 输出 |
 | [DictionaryAnalysis](#dictionaryanalysis) | `Analysis/DictionaryAnalysis.cs` | LZ 字典统计分析 |
 | [MorphStem](#morphstem) | `Analysis/MorphStem.cs` | 词干/词缀自动发现 |
@@ -154,6 +156,63 @@ List<DiffRange> diffs = SequenceDiff.FindDifferences<byte>(a, b);
 | `Start` | `long` | 差异区间起始偏移 |
 | `End` | `long` | 差异区间结束偏移 |
 | `Length` | `long` | `End - Start + 1` |
+
+---
+
+## AnchorDiff
+
+### `AnchorDiff.Compare<T>(ReadOnlySpan<T>, ReadOnlySpan<T>, int minAnchorLength = 16) → AnchorDiffResult`
+
+**indel 容忍**的序列差异分析。基于锚点对齐：
+
+1. **找锚点**：对 B 的每个 k-窗口（默认 k=16）计算多项式 rolling-hash，建立 `hash → B 中位置` 的索引；在 A 上滑动同尺寸窗口，命中后**逐字节验证**（排除 hash 碰撞），再向左右**贪心扩展**为完整锚点。
+2. **锚点链**：对锚点按 A、B 双轴严格递增且不重叠求**最长链**（O(n²) over 锚点数，锚点数 ≪ 序列长度）。
+3. **间隙分类**：相邻锚点间的间隙按 A/B 长度分为 `Match` / `Replace` / `Insert` / `Delete`；混合长度间隙拆为 Replace（公共前缀，含 mismatch 计数）+ Insert/Delete（长度差尾段）。
+
+与 `SequenceDiff` 的关键区别：逐位置比较会被中段一个 indel 把后半段所有位点的匹配率打垮（~25%）；`AnchorDiff` 把已对齐区域和未对齐区域分开，identity 只在 aligned 区域内统计，indel 单独报告。适用于**基因组对比**（如 SARS-CoV-2 vs RaTG13 的 96% identity）、**不同版本二进制对比**（新增/删除函数或段）、**恶意软件变体对比**（packer 插入 stub）。
+
+```csharp
+byte[] a = Genome(1000, seed: 3);
+byte[] b = Insert(a, at: 500, extra: Genome(20, seed: 99)); // 中段插 20bp
+var r = AnchorDiff.Compare<byte>(a, b);
+// r.OverallIdentity ≈ 1.0    // identity 只在 aligned 区域统计，indel 不计分母
+// r.IndelBytes   == 20       // 一个 Insert 段
+// r.AlignedLength == 1000    // 全部 A 都对齐到 B
+```
+
+### `AnchorDiffResult` 记录类型
+
+| 属性 | 类型 | 说明 |
+|------|------|------|
+| `ALength` / `BLength` | `long` | 两序列原始长度 |
+| `OverallIdentity` | `double` | `matched / (matched + mismatched)`，**不含** indel；与冠状病毒文献报告口径一致 |
+| `AlignedLength` | `long` | 所有 Match + Replace 段长度之和（identity 的分母） |
+| `IndelBytes` | `long` | 所有 Insert + Delete 段长度之和 |
+| `AnchorCount` | `int` | 对齐骨架中的锚点数 |
+| `Segments` | `List<DiffSegment>` | 有序差异段列表（从序列头到尾） |
+
+### `DiffSegment` 记录类型
+
+| 属性 | 类型 | 说明 |
+|------|------|------|
+| `Type` | `DiffType` | `Match` / `Replace` / `Insert` / `Delete` |
+| `AStart` / `AEnd` | `long` | 在 A 中的范围（Insert 时 `AStart==AEnd` 为插入点） |
+| `BStart` / `BEnd` | `long` | 在 B 中的范围（Delete 时 `BStart==BEnd` 为删除点） |
+| `Length` | `int` | 段长度 |
+| `Mismatches` | `int` | 仅 Replace：不匹配的字节数 |
+| `Identity` | `double` | 仅 Match/Replace：匹配率 |
+
+### Overall Identity 口径
+
+```
+Overall identity = matched / (matched + mismatched)
+```
+
+- 分子 = 所有 Match 段长度 + Replace 段中匹配的字节数
+- 分母 = 所有 Match 段长度 + 所有 Replace 段长度
+- **不含** Insert/Delete（这些是未对齐区域，不计入分母）
+
+用户可结合 `IndelBytes` 自行判断含/不含 indel 的 identity。
 
 ---
 
@@ -547,7 +606,7 @@ bintool n-gram-zipf --file unknown.bin --max-n 4 -l 4096
 
 ### `Ncd.Compute<T>(ReadOnlySpan<T>, ReadOnlySpan<T>) → double`
 
-基于 ZLibStream 压缩大小的归一化压缩距离（字节数据快速路径，泛型类型回退 LZ78）。NCD(x,y) = (C(xy) - min(C(x), C(y))) / max(C(x), C(y))。返回 0（相同）到 ~1（无关），>1 表示互补。
+基于 **raw DEFLATE**（LZ77+Huffman，无外壳）压缩大小的归一化压缩距离（字节数据快速路径，泛型类型回退 LZ78 短语计数）。NCD(x,y) = (C(xy) - min(C(x), C(y))) / max(C(x), C(y))。返回 0（相同）到 ~1（无关），>1 表示互补。
 
 ```csharp
 byte[] a = [1, 2, 3, 1, 2, 3];
@@ -555,11 +614,42 @@ byte[] b = [1, 2, 3, 4, 5, 6];
 double d = Ncd.Compute<byte>(a, b); // 0.3~0.5
 ```
 
+**为什么是 DEFLATE 而非 Brotli/zlib？** NCD 依赖压缩器的**跨序列匹配敏感度**：xy 拼接后从 x 复用的越多，C(xy) 相对 C(x)+C(y) 缩得越多。raw DEFLATE 是纯 LZ77，匹配敏感度最高且近似对称（满足"正规压缩器"假设）；Brotli 的上下文建模反而压制跨匹配（实测跨段节省仅 DEFLATE 的 1/5），让 NCD 饱和到 ~1.0。NCD 的有效范围是**近似重复/变体**（<10% 差异）；中度分化序列改用 [KmerComposition](#kmercomposition)。
+
 **注意**：压缩器是近似正规的（approximate normal compressor），NCD(x,x) 对小序列可能 > 0。对于足够长的重复序列，NCD(x,x) → 0。
 
 ### `Ncd.DistanceMatrix<T>(T[][]) → double[,]`
 
-多序列成对 NCD 距离矩阵。
+多序列成对 NCD 距离矩阵（预计算各序列压缩大小，对上三角并行）。
+
+---
+
+## KmerComposition
+
+免对齐（alignment-free）序列距离：每条序列归一化为 k-mer 频率分布（概率向量），再算分布间距离。对**中度分化序列**（10-50% 差异）的区分度远高于 NCD（NCD 在此区间饱和），且不受序列长度偏差影响。适用于免比对系统发育、序列家族聚类。
+
+### `KmerComposition.Profile<T>(ReadOnlySpan<T>, int k) → Dictionary<ulong, double>`
+
+归一化 k-mer 频率分布（hash(k-mer) → 概率，和为 1）。
+
+### `KmerComposition.JensenShannon<T>(a, b, int k = 5) → double`
+
+Jensen-Shannon 距离（0=组成相同，1=完全不相交）。对称、有界、无需平滑。FFP（Feature Frequency Profile）方法的核心。
+
+### `KmerComposition.Cosine<T>(a, b, int k = 5) → double`
+
+余弦距离（1 − 余弦相似度）。长度不变（构造上）。CVTree 方法的核心。
+
+```csharp
+double js  = KmerComposition.JensenShannon<byte>(seqA, seqB, k: 5);
+double cos = KmerComposition.Cosine<byte>(seqA, seqB, k: 5);
+```
+
+### `KmerComposition.DistanceMatrix<T>(T[][], int k = 5, string metric = "js") → double[,]`
+
+并行成对距离矩阵。`metric` 选 `"js"`（默认）或 `"cos"`。配合 [FormatPhylogeny](#formatphylogeny) 建树。
+
+**实测**（HIV-1 / FIV / HIV-2，50% 分化基因组）：NCD 区分度仅 2% 且树拓扑错（长度偏差）；k-mer JS 区分度 5.8%、Cosine 7.4%，两者都给出正确的 `((HIV-1,HIV-2),FIV)` 拓扑。
 
 ---
 

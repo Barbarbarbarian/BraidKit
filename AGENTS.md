@@ -4,7 +4,7 @@
 
 ```bash
 dotnet build                         # 全量
-dotnet test                          # 139 xunit 测试
+dotnet test                          # 171 xunit 测试
 dotnet publish BraidKit.CLI -c Release -o dist  # AOT 原生单文件
 ```
 
@@ -109,6 +109,16 @@ NCBI BLAST 是**异步作业**：提交返回 RID → 轮询状态 → 就绪取
 - **k-mer 组成距离**：`KmerComposition.DistanceMatrix`（Sequentia），Jensen-Shannon / Cosine。对中度分化更有区分度。
 - 两者交叉验证：一致 = 稳健；分歧 = 距离接近饱和，需精细方法。
 
+## seq-diff（锚点对齐差异分析）
+
+`SequenceDiffAnalyzer.Analyze` 双路径，默认 indel 容忍：
+- **默认（anchor 路径）**：`AnchorDiff.Compare<byte>`（Sequentia `Core/AnchorDiff.cs`）。rolling-hash 找精确匹配锚点 → LIS 串链 → 间隙分类为 Match/Replace/Insert/Delete。正确处理插入/缺失——序列中部一个 indel 不会让后半段错移。**identity 口径**：`matched / (matched + mismatched)`，不含 indel 长度（与冠状病毒文献"96% nucleotide identity"一致）。还报告 `IndelBytes`（inserted + deleted）。
+- **`simple=true`（回退路径）**：`SequenceDiff.FindDifferences`（Sequentia），逐位置比较。等长序列、只有替换时精确且更快；但 indel 后全部错位。适合 patch diff 场景。
+
+CLI/MCP 参数：`--simple`（回退）、`--min-anchor`（默认 16，越小越敏感越慢，仅默认路径）、`--context`（仅 simple 路径）、`--translate`（蛋白层面比较，两路径都有）。
+
+**算法来自 BinToolkit 反哺**：AnchorDiff 最初为二进制 patch/build diff 设计，泛型 `Compare<T> where T : IEquatable<T>`，字母表无关——同一份代码同时服务二进制（byte）和生物（byte 编码的核苷酸/氨基酸）。BraidKit 的 `byte[]` 序列（`SequenceRecord.Sequence`，`NucleotideHelper`/`AminoAcidHelper` 编码）直接喂给 `Compare<byte>`，编码映射在 AnchorDiff 内部统一。
+
 ## search 命令
 
 支持三种输入：
@@ -130,7 +140,7 @@ NCBI BLAST 是**异步作业**：提交返回 RID → 轮询状态 → 就绪取
 ## 测试
 
 - xunit，单项目 `BraidKit.Tests/`
-- 139 测试，全部 fast（无集成/网络依赖）
+- 171 测试，全部 fast（无集成/网络依赖）
 - 覆盖所有分析器 + 数据源 + IO + Sequentia 算法
 
 ## Gitignore 注意事项
