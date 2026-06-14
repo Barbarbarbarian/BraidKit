@@ -18,4 +18,13 @@ public static class ServiceFactory
         "cbioportal" => new CBioPortalService(http),
         _ => null,
     };
+
+    /// <summary>
+    /// Construct the BLAST client (NCBI Common URL API). BLAST is intentionally NOT in
+    /// <see cref="Create(string,HttpClient)"/> / <see cref="KnownDatabases"/>: those gate the
+    /// <c>ISequenceService</c> search/fetch surface, and BLAST's submit→poll→fetch model does not fit
+    /// that contract. Exposing it here keeps CLI and MCP from drifting on construction.
+    /// Caller owns <paramref name="http"/> (CLI: per-call; MCP: shared singleton).
+    /// </summary>
+    public static IBlastService CreateBlastService(HttpClient http) => new BlastService(http);
 }

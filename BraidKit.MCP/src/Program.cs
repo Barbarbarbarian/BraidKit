@@ -10,6 +10,7 @@ builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
 builder.Services
 	.AddMcpServer()
 	.WithStdioServerTransport()
-	.WithTools<SequenceTools>();
+	.WithTools<SequenceTools>()
+	.WithTools<BlastTools>();
 
 await builder.Build().RunAsync();

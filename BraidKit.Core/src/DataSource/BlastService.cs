@@ -1,0 +1,149 @@
+using System.Net.Http.Headers;
+using System.Text.RegularExpressions;
+
+namespace BraidKit.Core.DataSource;
+
+/// <summary>
+/// NCBI BLAST Common URL API client (single endpoint <c>https://blast.ncbi.nlm.nih.gov/Blast.cgi</c>,
+/// driven by the <c>CMD</c> param). Implements the async job model: <c>SubmitAsync</c> returns an
+/// RID, <c>GetStatusAsync</c> polls, <c>FetchAsync</c> retrieves the formatted report.
+///
+/// Caller responsibilities (NCBI policy — see https://blast.ncbi.nlm.nih.gov/doc/blast-help/developerinfo.html):
+///  - Every call carries <c>TOOL=BraidKit</c> and <c>EMAIL</c> (required by NCBI). Set the email via
+///    <c>BRAIDKIT_BLAST_EMAIL</c> env var or the constructor.
+///  - Poll no single RID more often than once per minute. THIS SERVICE DOES NOT THROTTLE — the
+///    scheduling is the caller's job (CLI user / AI Agent). Staying stateless means an RID survives
+///    across processes and context compaction.
+///  - Soft quota: ~100 searches per 24h per IP.
+/// </summary>
+public sealed class BlastService : IBlastService
+{
+    private const string BlastUrl = "https://blast.ncbi.nlm.nih.gov/Blast.cgi";
+    private const string DefaultTool = "BraidKit";
+    private const string EnvEmail = "BRAIDKIT_BLAST_EMAIL";
+
+    // NCBI's Put response body embeds the RID on its own line:
+    //   RID = ABC1234567-XXXX-YYYY
+    // We anchor at line start (Multiline ^) but tolerate leading/trailing whitespace on that line,
+    // and capture the first non-space token after '='. Anchoring prevents false matches on prose
+    // like "the RID = ...".
+    private static readonly Regex RidPattern = new(@"(?m)^\s*RID\s*=\s*(\S+)",
+        RegexOptions.Compiled);
+
+    // Status responses look like:
+    //   Status=WAITING    /    Status=READY    /    Status=UNKNOWN    /    Status=FAILED
+    private static readonly Regex StatusPattern = new(@"Status\s*=\s*(\w+)",
+        RegexOptions.Compiled);
+
+    private readonly HttpClient _http;
+    private readonly string _email;
+
+    /// <param name="http">Caller owns the lifecycle (CLI: per-call; MCP: shared singleton).</param>
+    public BlastService(HttpClient http) : this(http, Environment.GetEnvironmentVariable(EnvEmail) ?? "") { }
+
+    /// <summary>Testable constructor that lets the caller inject the contact email explicitly.</summary>
+    public BlastService(HttpClient http, string email)
+    {
+        _http = http;
+        _email = email ?? "";
+    }
+
+    public async Task<string> SubmitAsync(BlastRequest request, CancellationToken ct = default)
+    {
+        var url = BuildSubmitUrl(request, _email);
+        var body = await _http.GetStringAsync(url, ct).ConfigureAwait(false);
+        var rid = ParseRid(body);
+        if (rid is null)
+            throw new InvalidOperationException(
+                "NCBI did not return an RID. The submission may have been rejected (bad program/database, " +
+                "rate limit, or service maintenance). Raw response prefix: " +
+                body.Length + " chars, starts: " + body[..Math.Min(200, body.Length)]);
+        return rid;
+    }
+
+    public async Task<BlastStatus> GetStatusAsync(string rid, CancellationToken ct = default)
+    {
+        var queryParams = new Dictionary<string, string>
+        {
+            ["CMD"] = "Get",
+            ["RID"] = rid,
+            ["FORMAT_OBJECT"] = "SearchInfo",
+            ["TOOL"] = DefaultTool,
+        };
+        if (!string.IsNullOrEmpty(_email)) queryParams["EMAIL"] = _email;
+
+        var url = UrlBuilder.Build(BlastUrl, queryParams);
+        var body = await _http.GetStringAsync(url, ct).ConfigureAwait(false);
+        return ParseStatus(body);
+    }
+
+    public async Task<string> FetchAsync(string rid, CancellationToken ct = default)
+    {
+        // NCBI's default format for CMD=Get is the human-readable Text report. We pass it through
+        // verbatim — callers (CLI/MCP) handle truncation and presentation.
+        var queryParams = new Dictionary<string, string>
+        {
+            ["CMD"] = "Get",
+            ["RID"] = rid,
+            ["FORMAT_TYPE"] = "Text",
+            ["ALIGNMENTS"] = "0",       // let the per-RID submission control the count
+            ["DESCRIPTIONS"] = "0",
+            ["HITLIST_SIZE"] = "0",
+            ["TOOL"] = DefaultTool,
+        };
+        if (!string.IsNullOrEmpty(_email)) queryParams["EMAIL"] = _email;
+
+        var url = UrlBuilder.Build(BlastUrl, queryParams);
+        return await _http.GetStringAsync(url, ct).ConfigureAwait(false);
+    }
+
+    // ── public testable helpers (no InternalsVisibleTo in this repo, so public is the test seam) ──
+
+    /// <summary>
+    /// Build the CMD=Put submission URL. Extracted as a pure function so tests can verify the param
+    /// set and URL-encoding without an HttpClient.
+    /// </summary>
+    public static string BuildSubmitUrl(BlastRequest request, string email)
+    {
+        var queryParams = new Dictionary<string, string>
+        {
+            ["CMD"] = "Put",
+            ["PROGRAM"] = request.Program,
+            ["DATABASE"] = request.Database,
+            ["QUERY"] = request.Query,
+            ["EXPECT"] = request.Expect.ToString("0.######"),
+            ["HITLIST_SIZE"] = request.HitlistSize.ToString(),
+            ["ALIGNMENTS"] = request.Alignments.ToString(),
+            ["DESCRIPTIONS"] = request.Descriptions.ToString(),
+            ["TOOL"] = DefaultTool,
+        };
+        if (!string.IsNullOrEmpty(email)) queryParams["EMAIL"] = email;
+        if (!string.IsNullOrEmpty(request.EntrezQuery)) queryParams["ENTREZ_QUERY"] = request.EntrezQuery;
+        return UrlBuilder.Build(BlastUrl, queryParams);
+    }
+
+    /// <summary>Extract the RID from a Put response body. Returns null if no RID line is present.</summary>
+    public static string? ParseRid(string body)
+    {
+        var m = RidPattern.Match(body);
+        return m.Success ? m.Groups[1].Value : null;
+    }
+
+    /// <summary>
+    /// Parse <c>Status=...</c> from a SearchInfo response. Maps to the <see cref="BlastStatus"/> enum;
+    /// anything NCBI returns that we don't recognise is treated as <see cref="BlastStatus.Unknown"/>
+    /// (the safe "don't fetch yet" default).
+    /// </summary>
+    public static BlastStatus ParseStatus(string body)
+    {
+        var m = StatusPattern.Match(body);
+        if (!m.Success) return BlastStatus.Unknown;
+        return m.Groups[1].Value.ToUpperInvariant() switch
+        {
+            "WAITING" => BlastStatus.Waiting,
+            "READY" => BlastStatus.Ready,
+            "FAILED" => BlastStatus.Failed,
+            _ => BlastStatus.Unknown,
+        };
+    }
+}

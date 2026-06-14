@@ -80,6 +80,28 @@ var orfs = OrfFinder.FindAll(seq, new OrfOptions(
 - 分类：MISSENSE / SYNONYMOUS / NONSENSE / NONCODING
 - 支持 `--table N`（遗传密码表）
 
+## BLAST 在线 API（异步作业模型）
+
+NCBI BLAST 是**异步作业**：提交返回 RID → 轮询状态 → 就绪取报告。和现有同步数据源（search-seq/fetch-seq）本质不同，因此**独立于 `ISequenceService`**。
+
+- 接口 `IBlastService`（`DataSource/IBlastService.cs`）：`SubmitAsync → RID`、`GetStatusAsync → BlastStatus`、`FetchAsync → Text 报告原文`
+- 实现单一端点 `https://blast.ncbi.nlm.nih.gov/Blast.cgi`，由 `CMD=Put|Get` 驱动
+- 构造通过 `ServiceFactory.CreateBlastService(http)`（**不**在 `KnownDatabases` / `Create(db,...)` switch 里——BLAST 不是"按 ID 取序列"）
+- HttpClient 生命周期同其他服务（CLI per-call、MCP singleton）
+
+**关键设计：无状态 + RID 是调用方状态**。`BlastService` 不缓存 RID、不做服务端节流、不做轮询。这是刻意的——让 AI Agent 拿到 RID 后能去干别的事，过一会（甚至换进程/跨上下文压缩）再来 status/fetch。
+
+**NCBI 规约（写进 BlastService 注释）**：
+- 每次请求自动带 `TOOL=BraidKit`；`EMAIL` 由 `BRAIDKIT_BLAST_EMAIL` 环境变量注入
+- 同一 RID 轮询间隔 ≥60 秒——**调用方责任**，CLI/MCP 都在输出里提示
+- 软配额 ~100 次/24h/IP
+
+**错误语义对 Agent 友好**：`blast-status` 对 WAITING/READY/UNKNOWN/FAILED 都返回字符串（不抛异常），让 Agent 条件判断；真异常（网络/5xx）走 try/catch 返回 `"失败: ..."`。
+
+**测试**（`BlastServiceTests`，纯结构零网络）：URL 拼接（含 URL 编码）、RID 正则、Status 解析。`BlastService.BuildSubmitUrl/ParseRid/ParseStatus` 是 `public static` 测试缝（仓库无 `InternalsVisibleTo`）。
+
+**MCP 注意**：方法名 `BlastCheckStatus`（避免与 `BlastStatus` enum 冲突），用 `[McpServerTool(Name = "blast_status")]` 覆盖暴露名。
+
 ## NCD 与系统发育
 
 `PhylogenyAnalyzer` 支持两种距离度量（`--method ncd|kmer`）：

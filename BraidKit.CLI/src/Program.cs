@@ -768,8 +768,154 @@ mutCmd.SetAction(parseResult =>
 });
 rootCmd.Subcommands.Add(mutCmd);
 
+// --- blast-submit ---
+// NCBI BLAST async job model: submit → (poll) → fetch, keyed by an RID. The three commands are
+// deliberately separate so a user (or AI Agent) can submit, go do something else, and fetch later —
+// possibly from a fresh process. Polling cadence (>=60s/RID per NCBI policy) is the caller's job.
+var blastSubmitCmd = new Command("blast-submit", "Submit a query to NCBI BLAST, return the RID");
+var blastProgramArg = new Argument<string>("program") { Description = "BLAST program: blastn, blastp, blastx, tblastn, tblastx" };
+var blastDbArg = new Argument<string>("database") { Description = "NCBI database, e.g. nr, nt, refseq_rna, swissprot" };
+var blastQueryOpt = new Option<string>("--query", "-q") { Description = "Query: FASTA file path OR bare sequence letters (required)" };
+var blastExpectOpt = new Option<double>("--expect", "-e") { DefaultValueFactory = _ => 10.0, Description = "Expect value threshold" };
+var blastHitlistOpt = new Option<int>("--hitlist", "-l") { DefaultValueFactory = _ => 50, Description = "Max hits retained (HITLIST_SIZE)" };
+var blastAlignOpt = new Option<int>("--alignments") { DefaultValueFactory = _ => 50, Description = "Alignments shown in report" };
+var blastDescOpt = new Option<int>("--descriptions") { DefaultValueFactory = _ => 50, Description = "One-line descriptions shown in report" };
+var blastEntrezOpt = new Option<string?>("--entrez-query") { Description = "ENTREZ filter, e.g. \"Homo sapiens[Organism]\"" };
+blastSubmitCmd.Arguments.Add(blastProgramArg);
+blastSubmitCmd.Arguments.Add(blastDbArg);
+blastSubmitCmd.Options.Add(blastQueryOpt);
+blastSubmitCmd.Options.Add(blastExpectOpt);
+blastSubmitCmd.Options.Add(blastHitlistOpt);
+blastSubmitCmd.Options.Add(blastAlignOpt);
+blastSubmitCmd.Options.Add(blastDescOpt);
+blastSubmitCmd.Options.Add(blastEntrezOpt);
+blastSubmitCmd.SetAction(async (parseResult, token) =>
+{
+    var program = parseResult.GetValue(blastProgramArg)!;
+    var db = parseResult.GetValue(blastDbArg)!;
+    var queryRaw = parseResult.GetValue(blastQueryOpt);
+    var expect = parseResult.GetValue(blastExpectOpt);
+    var hitlist = parseResult.GetValue(blastHitlistOpt);
+    var alignments = parseResult.GetValue(blastAlignOpt);
+    var descriptions = parseResult.GetValue(blastDescOpt);
+    var entrez = parseResult.GetValue(blastEntrezOpt);
+
+    if (string.IsNullOrWhiteSpace(queryRaw))
+    {
+        Console.Error.WriteLine("Error: --query is required (FASTA file path or bare sequence).");
+        return;
+    }
+
+    // If the argument names an existing file, send its contents verbatim (preserves the original
+    // FASTA text without the byte[] round-trip through FastaReader). Otherwise treat it as a raw
+    // sequence string.
+    var query = File.Exists(queryRaw) ? File.ReadAllText(queryRaw) : queryRaw;
+
+    var service = CreateBlastService();
+    string rid;
+    try
+    {
+        rid = await service.SubmitAsync(new BlastRequest
+        {
+            Program = program,
+            Database = db,
+            Query = query,
+            Expect = expect,
+            HitlistSize = hitlist,
+            Alignments = alignments,
+            Descriptions = descriptions,
+            EntrezQuery = entrez,
+        }, token);
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"Error: {ex.Message}");
+        return;
+    }
+
+    Console.WriteLine($"RID: {rid}");
+    Console.WriteLine();
+    Console.WriteLine($"Program:     {program}");
+    Console.WriteLine($"Database:    {db}");
+    Console.WriteLine($"Expect:      {expect}");
+    Console.WriteLine($"Hitlist:     {hitlist}");
+    Console.WriteLine();
+    Console.WriteLine($"Next: poll status in >=60s with");
+    Console.WriteLine($"  braidkit blast-status {rid}");
+});
+rootCmd.Subcommands.Add(blastSubmitCmd);
+
+// --- blast-status ---
+var blastStatusCmd = new Command("blast-status", "Poll an NCBI BLAST job status by RID");
+var blastRidArg = new Argument<string>("rid") { Description = "Request ID returned by blast-submit" };
+blastStatusCmd.Arguments.Add(blastRidArg);
+blastStatusCmd.SetAction(async (parseResult, token) =>
+{
+    var rid = parseResult.GetValue(blastRidArg)!;
+    var service = CreateBlastService();
+
+    BlastStatus status;
+    try
+    {
+        status = await service.GetStatusAsync(rid, token);
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"Error: {ex.Message}");
+        return;
+    }
+
+    Console.WriteLine(status.ToString().ToUpperInvariant());
+    // NCBI policy: poll no single RID more often than once a minute. Remind the caller.
+    Console.Error.WriteLine($"(NCBI policy: wait >=60s before polling {rid} again.)");
+    if (status == BlastStatus.Ready)
+    {
+        Console.WriteLine($"Ready — retrieve the report with:");
+        Console.WriteLine($"  braidkit blast-fetch {rid}");
+    }
+    else if (status == BlastStatus.Failed)
+    {
+        Console.Error.WriteLine("Search failed; resubmit with blast-submit.");
+    }
+    else if (status == BlastStatus.Unknown)
+    {
+        Console.Error.WriteLine("RID unknown or expired. A fresh RID may need a minute to propagate; otherwise resubmit.");
+    }
+});
+rootCmd.Subcommands.Add(blastStatusCmd);
+
+// --- blast-fetch ---
+var blastFetchCmd = new Command("blast-fetch", "Retrieve a finished NCBI BLAST report (Text format)");
+blastFetchCmd.Arguments.Add(blastRidArg);  // reuse the same Argument instance
+blastFetchCmd.SetAction(async (parseResult, token) =>
+{
+    var rid = parseResult.GetValue(blastRidArg)!;
+    var service = CreateBlastService();
+
+    string report;
+    try
+    {
+        report = await service.FetchAsync(rid, token);
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"Error: {ex.Message}");
+        return;
+    }
+
+    if (string.IsNullOrWhiteSpace(report))
+    {
+        Console.Error.WriteLine($"Empty report for RID {rid}. Is it READY? Check with: braidkit blast-status {rid}");
+        return;
+    }
+    Console.Write(report);
+});
+rootCmd.Subcommands.Add(blastFetchCmd);
+
 // --- helpers ---
 static ISequenceService? CreateService(string db) => ServiceFactory.Create(db, new HttpClient());
+
+static IBlastService CreateBlastService() => ServiceFactory.CreateBlastService(new HttpClient());
 
 static string SanitizeFilename(string accession)
 {

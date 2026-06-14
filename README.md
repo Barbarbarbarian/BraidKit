@@ -44,6 +44,26 @@ braidkit phylogeny seq1.fasta seq2.fasta seq3.fasta --method ncd
 # 两种方法的分歧本身是信号:一致 = 稳健;分歧 = 距离接近饱和,需精细方法
 ```
 
+### 🔍 在线 BLAST（异步作业模型）
+
+**手里有条序列，想知道它是什么/像谁？** 现有的 `search-seq`/`fetch-seq` 是按 ID/关键词查；BLAST 填补的是**按序列查相似序列**这个缺口。NCBI BLAST 是异步作业：提交返回 RID，轮询状态，就绪后取报告。三个命令刻意分开，让你（或 AI Agent）提交后去干别的事，过一会再来取——RID 跨进程/跨会话可复用。
+
+```bash
+# 提交蛋白序列查 nr 库（返回 RID）
+braidkit blast-submit blastp nr --query unknown.fasta --expect 1e-5
+# → RID: ABC1234567-ENZ5W3T0001
+# → Next: braidkit blast-status ABC1234567-ENZ5W3T0001
+
+# 轮询状态（NCBI 规定：同一 RID 至少间隔 60 秒）
+braidkit blast-status ABC1234567-ENZ5W3T0001
+# → READY — 调用 blast-fetch 取报告
+
+# 下载 Text 报告
+braidkit blast-fetch ABC1234567-ENZ5W3T0001 > result.txt
+```
+
+NCBI 使用规范：每次请求自动带 `TOOL=BraidKit`；建议设 `BRAIDKIT_BLAST_EMAIL` 环境变量（NCBI 要求联系方式）；同 RID 轮询 ≥60s；软配额 ~100 次/24h/IP。
+
 ### 🤖 AI Agent 集成
 
 MCP Server 暴露全部工具 + Claude Skill 模板([SkillTemplate/](SkillTemplate/))，让 AI 直接分析序列：
@@ -82,6 +102,9 @@ MCP Server 暴露全部工具 + Claude Skill 模板([SkillTemplate/](SkillTempla
 | | `run-length` | 同聚物游程 |
 | **数据获取** | `search-seq` | 搜索 NCBI/Ensembl/UniProt/cBioPortal |
 | | `fetch-seq` | 下载序列(FASTA) |
+| **BLAST** | `blast-submit` | 提交 NCBI BLAST 查询，返回 RID（异步作业） |
+| | `blast-status` | 轮询 RID 状态（WAITING/READY/UNKNOWN/FAILED） |
+| | `blast-fetch` | 下载完成的 BLAST 报告（Text 格式） |
 
 `--cds` 自动检测最长 ORF 并裁剪 UTR;`--table` 选择遗传密码;`--translate` 在蛋白层面分析。
 
