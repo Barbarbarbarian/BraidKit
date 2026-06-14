@@ -55,12 +55,13 @@ bin/BraidKit ncd  seq1.fasta seq2.fasta seq3.fasta
 |------|------|------|
 | **组成** | `kmer`, `gc-profile`, `complement`, `fingerprint` | 碱基频率、GC、反向互补、哈希指纹 |
 | **翻译** | `translate`, `orf`, `codon-usage` | DNA→蛋白质、阅读框、密码子偏倚 |
-| **变异** | `validate-mutation`, `seq-diff`, `locate`, `search` | 突变验证、差异、坐标映射、模式搜索 |
+| **变异** | `validate-mutation`, `seq-diff`, `locate`, `search`, `clinvar-search`, `clinvar-fetch` | 突变验证、差异(indel容忍)、坐标映射、模式搜索、临床解读 |
 | **周期性** | `autocorr`, `spectral-entropy`, `wavelet` | 重复周期、频谱、多分辨率分析 |
 | **模式发现** | `pmi`, `bpe`, `lz`, `repeats`, `run-length` | 互信息、分词、字典分析、重复检测 |
 | **系统发育** | `ncd`, `phylogeny` | 压缩距离、UPGMA 树 |
 | **综合分析** | `report` | 一键报告（8 行/序列） |
-| **数据检索** | `search-seq`, `fetch-seq` | NCBI/Ensembl/UniProt/cBioPortal |
+| **数据检索** | `search-seq`, `fetch-seq` | NCBI/Ensembl/UniProt/cBioPortal（按 ID/关键词查）|
+| **BLAST** | `blast-submit`, `blast-status`, `blast-fetch` | NCBI BLAST 异步作业（按序列查相似）|
 
 各工具详细语法见 `ref/` 目录。
 
