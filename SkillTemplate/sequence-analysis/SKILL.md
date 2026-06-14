@@ -25,6 +25,10 @@ read_when:
 >
 > **输入格式：** FASTA（`.fa`, `.fasta`, `.fna`, `.faa`）、FASTQ（`.fq`, `.fastq`）、GenBank（`.gb`, `.gbk`）。
 > **输出格式：** 终端可读的 markdown 文本（含表格/结构化数据）。
+>
+> **这是一个"活的" skill：** `ref/methodology.md` 是由 AI Agent 在实战分析后持续更新的经验库（能力边界、工具选型、领域陷阱）。完成一次真实分析后，把学到的经验按该文件文末格式贡献进去。
+
+> **⚠️ 用工具前先读 [`ref/methodology.md`](ref/methodology.md) 的能力边界章节**——不是所有序列问题 BraidKit 都能可靠回答（例如跨域深层进化，NCD/kmer 距离会饱和）。那里也记录了实战陷阱（嗜热组成混淆、indel 后坐标不可比等）和工具选型决策树。
 
 ## 快速参考
 
@@ -161,4 +165,5 @@ BraidKit-MCP 注册了全部工具的 MCP 接口。
 | `ref/phylogeny.md` | ncd, phylogeny |
 | `ref/report.md` | report |
 | `ref/data-sources.md` | search-seq, fetch-seq |
+| `ref/methodology.md` | **能力边界、工具选型决策树、领域陷阱、实战经验（活的文档）** |
 | `ref/options.md` | 通用参数（--cds, --frame, --start/--end） |
