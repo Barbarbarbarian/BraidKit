@@ -51,7 +51,7 @@ bin/BraidKit seq-diff ref.fasta -b sample.fasta --simple
 
 默认路径输出 Overall identity（`matched/(matched+mismatched)`，不含 indel，与冠状病毒文献口径一致）、Anchors 数、Indel bases、逐段表格。`--simple` 输出位置匹配率（不含 indel 容忍）。
 
-> **能力边界**：小 indel 嵌在大段相似区可能被吸收，不单独报告为 Insert/Delete——找特定 motif 用 `search`。详见 [`methodology.md`](methodology.md) 经验 #2.7。
+> **能力边界**：小 indel 嵌在大段相似区可能被吸收，不单独报告为 Insert/Delete——找特定 motif 用 `search`。详见 [`methodology.md`](methodology.md) 经验 #2.8。
 
 ## locate
 

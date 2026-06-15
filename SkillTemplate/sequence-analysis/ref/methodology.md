@@ -133,7 +133,21 @@ UPGMA 建树至少要 3 个叶子。两条序列只能用 `ncd` 看距离，不�
 
 ---
 
-### 经验 #2.7 — 小 indel 可能被 anchor-diff 吸收
+### 经验 #2.7 — ClinVar 的"保护性变异盲区"
+
+- **来源**: longevity-cancer tradeoff 实战（FOXO3 长寿变异查询）
+- **日期**: 2026-06-15
+- **可信度**: 高（实证：FOXO3 在 ClinVar 126 条变异，0 Pathogenic、0 关联疾病）
+
+**现象**: 用 `clinvar-search` 查"长寿基因"（如 FOXO3）会得到误导性的"这个基因没有临床意义"的假象——126 条变异全是 Uncertain/Likely benign，无一条关联疾病。但 FOXO3 是公认的长寿基因（rs2802292 在百岁老人 GWAS 中反复验证）。
+
+**根因**: ClinVar 收录的是**致病性（pathogenicity）**变异——破坏蛋白、导致疾病的突变。长寿/保护性变异（如 FOXO3 rs2802292，一个内含子调控 SNP）是**功能性微调**（影响表达水平，不改变蛋白结构），既不"致病"也不是经典外显子 missense，因此**不在 ClinVar 的收录范围**。
+
+**对策**: 不要用 ClinVar 研究"保护性/有益"表型（长寿、抗病、增强体质）。ClinVar 答得好"这个变异致不致病"，答不了"这个变异有没有保护作用"。保护性变异应查 GWAS Catalog 或专门表型数据库。
+
+---
+
+### 经验 #2.8 — 小 indel 可能被 anchor-diff 吸收
 
 - **来源**: SARS-CoV-2 vs RaTG13 furin site 实战
 - **日期**: 2026-06-14
