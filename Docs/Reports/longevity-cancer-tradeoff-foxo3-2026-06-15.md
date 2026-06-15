@@ -2,7 +2,7 @@
 
 **日期**: 2026-06-15
 **工具**: BraidKit `clinvar-search` / `validate-mutation` / `fetch-seq` / `report`；GalenQ `search` / `fetch`
-**数据**: FOXO3（NM_001455 / O43524）、TP53（NM_000546 / P04637）
+**数据**: FOXO3（NM_001455 / O43524）、TP53（NM_000546 / P04637）、TERT（补充部分）
 
 ---
 
@@ -133,8 +133,62 @@ TP53 的 ClinVar 变异全部关联 Li-Fraumeni syndrome / 遗传性癌症。FOX
 
 ---
 
+## [补充 2026-06-15] TERT——真正的"长寿但致癌"基因，及对原结论的修正
+
+> 本节是对上文 FOXO3 分析的补充。原结论"长寿变异和致病变异是正交维度"需要加限定条件。
+
+### 追加问题
+
+FOXO3 的长寿变异（调控 SNP）和致病变异（编码 missense）确实正交。但这**是否适用于所有长寿相关基因**？是否存在同一个基因，其变异真的"既促长寿、又增癌症风险"？
+
+### TERT（端粒酶逆转录酶）——纠缠型基因
+
+`GalenQ search pubmed "TERT telomerase aging cancer"` 确认 TERT 横跨衰老、癌症、心血管研究。
+
+`clinvar-search "TERT[Gene]"` 的 ClinVar 模式与 FOXO3 **截然不同**：
+
+| 基因 | ClinVar 致病数 | 关联疾病 | 权衡模式 |
+|------|-------------|---------|---------|
+| TP53 | 大量 | Li-Fraumeni（遗传性癌症）| 纯致癌 |
+| FOXO3 | **0** | 无 | **正交**（长寿变异是保护性调控 SNP）|
+| **TERT** | **3** | **Dyskeratosis congenita**（端粒综合征/早衰）| **纠缠** |
+
+TERT 的致病变异（如 R515fs 移码）关联 **Dyskeratosis congenita (DC)**——一种端粒生物学障碍疾病。`GalenQ fetch pubmed 37717172` 确认 DC 的核心病理：TERT 突变 → 端粒短 → DNA 损伤 → 细胞衰老（早衰），而 DC 患者临床上同时有**更高的癌症发生率**（骨髓衰竭、MDS、鳞癌）。
+
+### Goldilocks 模型——端粒长度的 U 型癌症曲线
+
+`GalenQ fetch pubmed 38109000`（Savage 2024, *Biogerontology*）给出完整解释：
+
+- **端粒太短**（TERT 功能丧失）→ 早衰 + 癌（基因组不稳定）
+- **端粒太长**（TERT 过度活跃，如癌细胞重激活）→ 癌细胞永生化（CLL/肉瘤/胶质瘤）
+- **"刚刚好"** → 最低癌症风险
+
+**TERT 是真正的双刃剑：同一个基因，活性太低→早衰+癌，活性太高→癌。** 端粒维持是你需要但绝不能搞错的机制。
+
+### 对原结论的修正
+
+原文结论："长寿变异和致病变异是正交维度，不发生在同一个突变上。"
+
+**修正**：该结论**仅适用于调控型基因**（如 FOXO3，长寿变异是调控 SNP）。对于**剂量敏感的机制基因**（如 TERT，端粒维持），长寿与癌症风险**纠缠于同一基因**——TERT 既是抗衰靶点（端粒维持），又是癌症标志（90% 癌细胞重激活端粒酶）。长寿-癌症权衡有**两种机制**：
+
+| 权衡类型 | 典型基因 | 变异性质 | 长寿变异与致病变异 |
+|---------|---------|---------|-----------------|
+| 调控正交 | FOXO3 | 内含子 SNP（表达微调）| 不同变异，不重叠 |
+| 剂量纠缠 | TERT | 编码突变（功能丧失/获得）| **同一基因，方向错了既早衰又致癌** |
+
+### 发现 vs 印证的诚实评估（补充部分）
+
+- **TERT 是双刃剑** —— 教科书知识（印证）
+- **Goldilocks U 型曲线** —— Savage 2024 明确提出（印证）
+- **三个基因三种权衡模式的分类框架** —— 用 clinvar-search 三方实查归纳得出，文献未直接并列比较（有一定新意）
+- **对 FOXO3 报告原结论的修正** —— 本次最有价值的产出：上次说"正交"，TERT 证明需要限定为"调控型基因正交，剂量敏感型基因纠缠"
+
+---
+
 ## 参考文献
 
 1. de Magalhães, J.P. (2025). The evolution of cancer and ageing: a history of constraint. *Nat Rev Cancer*. PMID: 40859047.
 2. Chen, R. et al. (2024). FOXO3 Longevity Genotype Mitigates Risk Posed by Hypertension on Incident CAD. *J Gerontol A*. PMID: 39497655.
 3. Hoque, R. et al. (2026). GWAS and pathway analysis of healthy aging in Super Seniors. *GeroScience*. PMID: 41964836.
+4. Savage, S.A. (2024). Telomere length and cancer risk: finding Goldilocks. *Biogerontology*. PMID: 38109000.
+5. Westin, E.R. et al. (2023). CRISPR screen identifies CEBPB as contributor to DC fibroblast senescence. *G3*. PMID: 37717172.
