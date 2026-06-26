@@ -9,15 +9,53 @@ public static class ServiceFactory
 {
     public static readonly string[] KnownDatabases = ["ncbi", "ensembl", "uniprot", "cbioportal"];
 
-    /// <summary>The caller owns the <paramref name="http"/> lifecycle (CLI: per-call; MCP: shared singleton).</summary>
+    /// <summary>
+    /// Construct an <see cref="ISequenceService"/> from a shared <see cref="HttpClient"/>. The
+    /// caller owns the client's lifecycle (CLI: per-call; MCP: shared singleton).
+    ///
+    /// NCBI services (<c>ncbi</c>) are automatically wrapped with <see cref="NcbiHttpHandler"/>
+    /// (retry on 429/5xx + <c>NCBI_API_KEY</c> injection). Other databases use the caller's
+    /// client as-is. This overload cannot stack handlers onto an existing <see cref="HttpClient"/>
+    /// (handlers are fixed at client construction), so the NCBI branch constructs its own client
+    /// around a default <see cref="HttpClientHandler"/>. Prefer the
+    /// <see cref="Create(string, HttpMessageHandler)"/> overload when you already manage a handler
+    /// (e.g. MCP's singleton pool) — it stacks <see cref="NcbiHttpHandler"/> onto YOUR handler so
+    /// the NCBI service reuses your connection pool / SocketsHttpHandler config.
+    /// </summary>
     public static ISequenceService? Create(string db, HttpClient http) => db.ToLowerInvariant() switch
     {
-        "ncbi" => new NcbiService(http),
+        // NCBI gets its own client with the retry/api-key handler; the caller's `http` is ignored
+        // for NCBI only (handlers cannot be retrofitted onto an existing HttpClient). Non-NCBI
+        // services continue to share the caller's client.
+        "ncbi" => new NcbiService(new HttpClient(new NcbiHttpHandler())),
         "ensembl" => new EnsemblService(http),
         "uniprot" => new UniProtService(http),
         "cbioportal" => new CBioPortalService(http),
         _ => null,
     };
+
+    /// <summary>
+    /// Construct an <see cref="ISequenceService"/> from a shared <paramref name="handler"/>. The
+    /// caller owns the handler's lifecycle. NCBI services stack <see cref="NcbiHttpHandler"/> on
+    /// top of <paramref name="handler"/>; other databases wrap it directly. Use this overload
+    /// when you already manage a handler (MCP's singleton pool, test stubs) so the NCBI service
+    /// reuses your connection pool rather than spinning up its own.
+    /// </summary>
+    public static ISequenceService? Create(string db, HttpMessageHandler handler)
+    {
+        var dbNorm = db.ToLowerInvariant();
+        var http = dbNorm == "ncbi"
+            ? new HttpClient(new NcbiHttpHandler(Environment.GetEnvironmentVariable("NCBI_API_KEY") ?? "", handler))
+            : new HttpClient(handler, disposeHandler: false);
+        return dbNorm switch
+        {
+            "ncbi" => new NcbiService(http),
+            "ensembl" => new EnsemblService(http),
+            "uniprot" => new UniProtService(http),
+            "cbioportal" => new CBioPortalService(http),
+            _ => null,
+        };
+    }
 
     /// <summary>
     /// Construct the BLAST client (NCBI Common URL API). BLAST is intentionally NOT in
@@ -32,7 +70,18 @@ public static class ServiceFactory
     /// Construct the ClinVar client. Like BLAST, ClinVar does not fit <c>ISequenceService</c>: it
     /// returns variant interpretations (clinical significance / conditions / coordinates), not
     /// fetchable sequences, and is the natural complement to <c>validate-mutation</c>. Exposed here
-    /// so CLI and MCP cannot drift on construction.
+    /// so CLI and MCP cannot drift on construction. ClinVar hits the same E-utilities endpoint as
+    /// <see cref="NcbiService"/>, so the <see cref="HttpMessageHandler"/> overload stacks
+    /// <see cref="NcbiHttpHandler"/> for retry + API key.
     /// </summary>
-    public static IClinVarService CreateClinVarService(HttpClient http) => new ClinVarService(http);
+    public static IClinVarService CreateClinVarService(HttpClient http) =>
+        // Cannot retrofit a handler onto an existing HttpClient; ClinVar via this overload keeps
+        // the caller's client as-is (no NCBI retry on this path). Prefer the handler overload.
+        new ClinVarService(http);
+
+    /// <inheritdoc cref="CreateClinVarService(HttpClient)"/>
+    /// <remarks>Stacks <see cref="NcbiHttpHandler"/> on <paramref name="handler"/> for retry + API key.</remarks>
+    public static IClinVarService CreateClinVarService(HttpMessageHandler handler) =>
+        new ClinVarService(new HttpClient(
+            new NcbiHttpHandler(Environment.GetEnvironmentVariable("NCBI_API_KEY") ?? "", handler)));
 }

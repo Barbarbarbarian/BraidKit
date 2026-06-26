@@ -25,6 +25,21 @@ Sequentia 已是 BraidKit 仓库内的实际文件（不再是符号链接）。
 - 数据源服务（NCBI/Ensembl/UniProt/cBioPortal）通过 `ServiceFactory.Create(db, http)` 统一构造，CLI 和 MCP 共享
 - FASTA 写入通过 `FastaWriter.Write` 共享
 
+## NCBI 检索层加固（NcbiHttpHandler + 校验）
+
+实战中 BraidKit 的 NCBI 检索层踩过两类坑：(1) NCBI 限流（429）和临时服务器错误（5xx）无重试，一次失败全部丢失；(2) NCBI E-utilities 的过滤语义不可靠——物种过滤会泄漏（小麦 cDNA 冒充人类 mRNA）、accession 版本会错配。参考 gget virus（Anthropic VirBench 文章的确定性检索层）的做法，加了两个机制：
+
+**`NcbiHttpHandler`**（`DataSource/NcbiHttpHandler.cs`，`DelegatingHandler` 子类）：
+- **注入 `NCBI_API_KEY`**：从环境变量读（和 `BRAIDKIT_BLAST_EMAIL` 模式一致）。仅当 host 是 `eutils.ncbi.nlm.nih.gov` 时，在请求 URL 追加 `api_key=...` 参数。NCBI 用 query param 不是 header。提升限流从 3 req/s 到 10 req/s。
+- **指数退避重试**：对 429（限流）和 5xx（服务器错误）重试，最多 3 次，初始延迟 1s，倍数 2（1s→2s→4s）。4xx（除 429）不重试。参考 gget 的 `_retry_with_exponential_backoff`。
+- **装配方式**：`ServiceFactory.Create(db, handler)` / `CreateClinVarService(handler)` 的 handler 重载会为 NCBI 服务（NcbiService + ClinVarService）自动叠加 `NcbiHttpHandler`，其他服务直接用传入的 handler。CLI/MCP 调用方改用 handler 重载（传 `HttpClientHandler`/`SocketsHttpHandler`）。旧的 `Create(db, HttpClient)` 重载保留向后兼容，但 NCBI 分支会用自己的 client+handler（HttpClient 不支持运行时改 handler）。
+- **遵守 CBioPortal Timeout 事件确立的"不改共享 HttpClient 状态"原则**——用 `DelegatingHandler` 而非改 Timeout 等属性。
+
+**软校验 Warnings**（非阻塞，用户决定是否信任结果）：
+- `SeqSearchResult.Warnings`：物种不匹配检测。`NcbiService.SearchAsync` 在返回前检查——如果 `request.Organism` 非空但部分记录的物种不含请求关键词，加 warning。对应"小麦 cDNA 冒充人类 mRNA"坑。
+- `SeqRecord.Warnings`：accession 前缀 vs description 不符检测。`NcbiService.FetchSequenceAsync` 检查 RefSeq 前缀（NM_/NR_/NC_/NG_/XM_/XR_）和 description 关键词的对应关系。对应"NR_003285 版本搞错拿错序列"坑。
+- **前端展示**：CLI 打到 stderr（匹配 blast-status 的 NCBI polling 提示约定，stdout 保持 parse-clean）；MCP 在结果前插入 `⚠` 行。
+
 ## Analyzer 模式
 
 ```csharp

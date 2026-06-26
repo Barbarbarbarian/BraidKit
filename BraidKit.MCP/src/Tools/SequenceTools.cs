@@ -8,10 +8,19 @@ namespace BraidKit.MCP.Tools;
 
 internal class SequenceTools
 {
-    private static readonly HttpClient _http = new();
+    // Shared handler for the non-NCBI services (ensembl/uniprot/cbioportal). NCBI gets its own
+    // client so ServiceFactory can stack NcbiHttpHandler (retry + NCBI_API_KEY) on top of the same
+    // connection-pool config. Per the CBioPortal Timeout incident, never mutate a shared client's
+    // Timeout — handlers compose without polluting shared state.
+    private static readonly HttpMessageHandler _handler = new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+    };
 
     // Built from ServiceFactory so MCP and CLI expose the same database set (cannot drift —
-    // e.g. cbioportal used to be CLI-only).
+    // e.g. cbioportal used to be CLI-only). The handler overload lets ServiceFactory stack
+    // NcbiHttpHandler onto our SocketsHttpHandler for ncbi (retry + API key), and wrap the same
+    // handler directly for the other three databases.
     private static readonly Dictionary<string, ISequenceService> _services = BuildServices();
 
     private static Dictionary<string, ISequenceService> BuildServices()
@@ -19,7 +28,7 @@ internal class SequenceTools
         var dict = new Dictionary<string, ISequenceService>();
         foreach (var db in ServiceFactory.KnownDatabases)
         {
-            var svc = ServiceFactory.Create(db, _http);
+            var svc = ServiceFactory.Create(db, _handler);
             if (svc is not null) dict[db] = svc;
         }
         return dict;
@@ -45,7 +54,15 @@ internal class SequenceTools
             if (result.Records.Count == 0)
                 return $"未找到与 '{query}' 相关的序列。";
 
-            var lines = new List<string> { $"共找到 {result.TotalCount} 条结果，显示前 {result.Records.Count} 条", "" };
+            var lines = new List<string>();
+            // Surface soft validation warnings (e.g. species mismatch) before the result rows so
+            // the agent sees them first — they flag results that look right but may be off-species.
+            foreach (var w in result.Warnings)
+                lines.Add($"⚠ {w}");
+            if (result.Warnings.Count > 0) lines.Add("");
+
+            lines.Add($"共找到 {result.TotalCount} 条结果，显示前 {result.Records.Count} 条");
+            lines.Add("");
             for (int i = 0; i < result.Records.Count; i++)
             {
                 var r = result.Records[i];
@@ -85,12 +102,17 @@ internal class SequenceTools
             using var writer = new StreamWriter(path);
             FastaWriter.Write(writer, record.Accession, record.Name, record.Organism, record.Sequence);
 
-            var lines = new List<string> { $"已保存: {path} ({record.Sequence.Length:N0} bp/aa)" };
+            var lines = new List<string>();
+            // Surface accession-vs-description warnings before the success summary so the agent
+            // sees them even if it stops reading at the "已保存" line.
+            foreach (var w in record.Warnings)
+                lines.Add($"⚠ {w}");
+            lines.Add($"已保存: {path} ({record.Sequence.Length:N0} bp/aa)");
             lines.Add($"Accession: {record.Accession}");
             lines.Add($"Database:  {record.Database}");
             if (record.Organism is not null) lines.Add($"Organism:  {record.Organism}");
             if (record.Url is not null) lines.Add($"URL:       {record.Url}");
-            return string.Join("\n", lines);
+            return McpOutput.Truncate(string.Join("\n", lines));
         }
         catch (Exception ex) { return $"获取序列失败: {ex.Message}"; }
     }

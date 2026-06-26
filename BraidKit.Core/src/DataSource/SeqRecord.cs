@@ -12,6 +12,14 @@ public sealed class SeqRecord
     public required string Database { get; init; }
     public string? Sequence { get; init; }
 
+    /// <summary>
+    /// Soft validation warnings about this specific record (non-fatal). Example: the accession
+    /// prefix (e.g. <c>NR_</c> for non-coding RNA) does not match the record's description —
+    /// suggesting a wrong accession version or an identity mix-up (the "NR_003285 wrong-version"
+    /// trap). Front-ends surface these alongside the record (CLI: stderr; MCP: ⚠ line).
+    /// </summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
     public override string ToString()
     {
         var lines = new List<string>

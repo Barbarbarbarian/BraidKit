@@ -12,12 +12,10 @@ namespace BraidKit.MCP.Tools;
 /// </summary>
 internal class ClinVarTools
 {
-    private static readonly HttpClient _http = new(new SocketsHttpHandler
-    {
-        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
-    });
-
-    private static IClinVarService Service => ServiceFactory.CreateClinVarService(_http);
+    // ClinVar hits E-utilities (same endpoint as NcbiService), so ServiceFactory stacks
+    // NcbiHttpHandler (retry + NCBI_API_KEY) on top of our SocketsHttpHandler connection pool.
+    private static readonly IClinVarService Service = ServiceFactory.CreateClinVarService(
+        new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(2) });
 
     [McpServerTool]
     [Description("搜索 ClinVar 临床变异解读。查变异的临床致病性、评审状态、关联疾病、基因组坐标。是 validate-mutation 的天然补充——验证完编码状态后，用这个查临床意义。查询示例：TP53 R175H、BRCA1 c.5266dupC、BRCA1[Gene] AND pathogenic。")]

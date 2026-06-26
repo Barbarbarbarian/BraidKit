@@ -46,6 +46,12 @@ searchCmd.SetAction(async (parseResult, token) =>
         return;
     }
 
+    // Soft validation warnings (e.g. species mismatch) go to stderr — matches the established
+    // convention where advisory text uses stderr (see blast-status NCBI polling notice) and stdout
+    // stays parse-clean for piping the result rows.
+    foreach (var w in result.Warnings)
+        Console.Error.WriteLine(w);
+
     Console.WriteLine($"Found {result.TotalCount} results (showing {result.Records.Count})\n");
     for (int i = 0; i < result.Records.Count; i++)
     {
@@ -110,6 +116,12 @@ fetchCmd.SetAction(async (parseResult, token) =>
 
     using var writer = new StreamWriter(path);
     FastaWriter.Write(writer, record.Accession, record.Name, record.Organism, record.Sequence);
+
+    // Soft validation warnings (e.g. accession prefix vs description mismatch) go to stderr so
+    // stdout stays parse-clean. A user piping the "Saved:" line gets a clean signal while still
+    // being warned about a possible wrong-version fetch.
+    foreach (var w in record.Warnings)
+        Console.Error.WriteLine(w);
 
     Console.WriteLine($"Saved: {path} ({record.Sequence.Length:N0} bp/aa)");
 });
@@ -1014,11 +1026,14 @@ clinvarFetchCmd.SetAction(async (parseResult, token) =>
 rootCmd.Subcommands.Add(clinvarFetchCmd);
 
 // --- helpers ---
-static ISequenceService? CreateService(string db) => ServiceFactory.Create(db, new HttpClient());
+// A fresh HttpClientHandler per invocation; ServiceFactory stacks NcbiHttpHandler (retry + API
+// key) on top for ncbi, and wraps the same handler directly for the other databases.
+static ISequenceService? CreateService(string db) => ServiceFactory.Create(db, new HttpClientHandler());
 
 static IBlastService CreateBlastService() => ServiceFactory.CreateBlastService(new HttpClient());
 
-static IClinVarService CreateClinVarService() => ServiceFactory.CreateClinVarService(new HttpClient());
+// ClinVar also hits E-utilities — use the handler overload so it gets retry + NCBI_API_KEY too.
+static IClinVarService CreateClinVarService() => ServiceFactory.CreateClinVarService(new HttpClientHandler());
 
 static string SanitizeFilename(string accession)
 {

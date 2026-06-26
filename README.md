@@ -164,6 +164,8 @@ braidkit phylogeny *.fasta --method kmer --k 6
 
 # 从 NCBI 下载序列
 braidkit fetch-seq ncbi NC_045512.2 outdir/
+# 可选：设 NCBI API key 提升限额（3 → 10 req/s），429/5xx 自动重试
+export NCBI_API_KEY=your_key
 
 # 突变验证
 braidkit validate-mutation tp53.fasta --pos 666 --ref G --alt A --cds --start 143

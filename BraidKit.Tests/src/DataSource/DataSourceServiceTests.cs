@@ -21,6 +21,31 @@ internal sealed class StubHandler : HttpMessageHandler
     }
 }
 
+/// <summary>
+/// Stub that records every request URI it sees and can vary its response by call index.
+/// Used to test retry logic in <see cref="NcbiHttpHandler"/>: the first call returns a transient
+/// failure (429/5xx), a later call returns 200, and the test asserts the caller eventually saw
+/// success after N attempts. Exposes <see cref="Requests"/> for API-key-injection assertions.
+/// </summary>
+internal sealed class CountingStubHandler : HttpMessageHandler
+{
+    private readonly Func<int, Uri, (HttpStatusCode code, string body)> _respond;
+    public List<Uri> Requests { get; } = [];
+    public int CallCount => Requests.Count;
+
+    public CountingStubHandler(Func<int, Uri, (HttpStatusCode, string)> respondByIndex) => _respond = respondByIndex;
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var idx = Requests.Count;
+        Requests.Add(request.RequestUri!);
+        var (code, body) = _respond(idx, request.RequestUri!);
+        var resp = new HttpResponseMessage(code) { Content = new StringContent(body) };
+        resp.Content.Headers.ContentType = new("application/json");
+        return Task.FromResult(resp);
+    }
+}
+
 public class NcbiServiceTests
 {
     [Fact]
@@ -55,6 +80,228 @@ public class NcbiServiceTests
         var svc = new NcbiService(http);
         var rec = await svc.FetchSequenceAsync("X");
         Assert.Null(rec);
+    }
+
+    // --- NcbiHttpHandler: retry + API-key injection (task 1) ---
+
+    private const string ESearchHitJson =
+        """{"esearchresult":{"count":"1","idlist":["1"]}}""";
+    private const string ESummaryHitJson =
+        """{"result":{"uids":["1"],"1":{"accessionversion":"NM_1","title":"t","slen":8,"moltype":"mRNA"}}}""";
+
+    [Fact]
+    public async Task NcbiHttpHandler_Retries_On_429_Then_Succeeds()
+    {
+        // NCBI rate-limits with 429; NcbiHttpHandler should retry and eventually see the 200.
+        // The first two esearch calls return 429, the third succeeds; esummary always succeeds
+        // (it's only reached after esearch returns a 200). Tracking esearch retries separately
+        // isolates the retry behaviour from the rest of the SearchAsync pipeline.
+        var esearchCall = 0;
+        var stub = new CountingStubHandler((_, uri) =>
+        {
+            if (uri.AbsoluteUri.Contains("esearch"))
+            {
+                esearchCall++;
+                return esearchCall <= 2
+                    ? (HttpStatusCode.TooManyRequests, "rate limited")
+                    : (HttpStatusCode.OK, ESearchHitJson);
+            }
+            return (HttpStatusCode.OK, ESummaryHitJson);
+        });
+        var handler = new NcbiHttpHandler("", stub) { InitialDelay = TimeSpan.FromMilliseconds(1) };
+        var svc = new NcbiService(new HttpClient(handler));
+
+        var result = await svc.SearchAsync(new SeqSearchRequest { Query = "tp53", Database = "ncbi", MaxResults = 1 });
+
+        Assert.Equal(1, result.TotalCount);
+        // esearch was attempted 3 times (2 retries + 1 success) — proves the retry fired.
+        Assert.Equal(3, esearchCall);
+    }
+
+    [Fact]
+    public async Task NcbiHttpHandler_Does_Not_Retry_On_4xx()
+    {
+        // 400 Bad Request is a client error — retrying won't help. The handler must surface it
+        // immediately rather than burning retry budget. NcbiService will see a non-200 and throw,
+        // which is the correct behaviour (caller's query was malformed).
+        var stub = new CountingStubHandler((_, _) => (HttpStatusCode.BadRequest, "bad query"));
+        var handler = new NcbiHttpHandler("", stub) { InitialDelay = TimeSpan.FromMilliseconds(1) };
+        var svc = new NcbiService(new HttpClient(handler));
+
+        // NcbiService.GetFromJsonAsync throws on non-2xx — the 400 must propagate, not be retried.
+        await Assert.ThrowsAnyAsync<Exception>(() => svc.SearchAsync(
+            new SeqSearchRequest { Query = "bad", Database = "ncbi", MaxResults = 1 }));
+
+        // Exactly one call — no retries on 4xx.
+        Assert.Equal(1, stub.CallCount);
+    }
+
+    [Fact]
+    public async Task NcbiHttpHandler_Injects_Api_Key_When_Set()
+    {
+        // When NcbiHttpHandler is constructed with an API key, every E-utilities request URL must
+        // gain an api_key=... query param. Non-NCBI hosts would be left alone, but here all traffic
+        // goes to eutils so every observed request should carry the key.
+        var stub = new CountingStubHandler((_, uri) => (HttpStatusCode.OK,
+            uri.AbsoluteUri.Contains("esearch") ? ESearchHitJson : ESummaryHitJson));
+        var handler = new NcbiHttpHandler("test-key-123", stub) { InitialDelay = TimeSpan.FromMilliseconds(1) };
+        var svc = new NcbiService(new HttpClient(handler));
+
+        await svc.SearchAsync(new SeqSearchRequest { Query = "tp53", Database = "ncbi", MaxResults = 1 });
+
+        Assert.NotEmpty(stub.Requests);
+        Assert.All(stub.Requests, uri =>
+            Assert.Contains("api_key=test-key-123", uri.Query));
+    }
+
+    [Fact]
+    public async Task NcbiHttpHandler_No_Api_Key_Leaves_Url_Unchanged()
+    {
+        // With no key, the handler must not touch the URL — preserves existing behaviour for users
+        // who haven't set NCBI_API_KEY (the common case).
+        var stub = new CountingStubHandler((_, uri) => (HttpStatusCode.OK,
+            uri.AbsoluteUri.Contains("esearch") ? ESearchHitJson : ESummaryHitJson));
+        var handler = new NcbiHttpHandler("", stub) { InitialDelay = TimeSpan.FromMilliseconds(1) };
+        var svc = new NcbiService(new HttpClient(handler));
+
+        await svc.SearchAsync(new SeqSearchRequest { Query = "tp53", Database = "ncbi", MaxResults = 1 });
+
+        Assert.All(stub.Requests, uri =>
+            Assert.DoesNotContain("api_key", uri.Query));
+    }
+
+    // --- task 2: species-mismatch detection (the "wheat cDNA masquerading as human mRNA" trap) ---
+
+    [Fact]
+    public async Task SearchAsync_Flags_Species_Mismatch_When_Organism_Filter_Leaked()
+    {
+        // The user asked for Homo sapiens, but NCBI's loose [Organism] filter let a wheat cDNA
+        // through (this is the real trap we hit during the coding-potential experiment). The
+        // service must NOT silently return it — it must attach a warning naming the off-species.
+        var http = new HttpClient(new StubHandler(uri =>
+        {
+            if (uri.AbsoluteUri.Contains("esearch"))
+                return (HttpStatusCode.OK, """{"esearchresult":{"count":"1","idlist":["1"]}}""");
+            // esummary returns a Triticum aestivum record (the wrong species)
+            return (HttpStatusCode.OK,
+                """{"result":{"uids":["1"],"1":{"accessionversion":"BJ250683.1","title":"Triticum aestivum cDNA","slen":472,"moltype":"mRNA","organism":"Triticum aestivum"}}}""");
+        }));
+        var svc = new NcbiService(http);
+
+        var result = await svc.SearchAsync(new SeqSearchRequest
+        {
+            Query = "biomol_mRNA", Database = "ncbi", MaxResults = 1, Organism = "Homo sapiens",
+        });
+
+        Assert.NotEmpty(result.Warnings);
+        Assert.Contains(result.Warnings, w => w.Contains("Triticum aestivum", StringComparison.OrdinalIgnoreCase));
+        // The record is NOT dropped — the warning is soft; the user decides.
+        Assert.Single(result.Records);
+    }
+
+    [Fact]
+    public async Task SearchAsync_No_Warning_When_Species_Matches()
+    {
+        // Happy path: requested Homo sapiens, returned Homo sapiens — no warning.
+        var http = new HttpClient(new StubHandler(uri =>
+        {
+            if (uri.AbsoluteUri.Contains("esearch"))
+                return (HttpStatusCode.OK, """{"esearchresult":{"count":"1","idlist":["1"]}}""");
+            return (HttpStatusCode.OK,
+                """{"result":{"uids":["1"],"1":{"accessionversion":"NM_000546.6","title":"TP53","slen":2512,"moltype":"mRNA","organism":"Homo sapiens"}}}""");
+        }));
+        var svc = new NcbiService(http);
+
+        var result = await svc.SearchAsync(new SeqSearchRequest
+        {
+            Query = "tp53", Database = "ncbi", MaxResults = 1, Organism = "Homo sapiens",
+        });
+
+        Assert.Empty(result.Warnings);
+    }
+
+    [Fact]
+    public async Task SearchAsync_No_Warning_When_No_Organism_Requested()
+    {
+        // No organism filter → no constraint to violate → no warning, regardless of what came back.
+        var http = new HttpClient(new StubHandler(uri =>
+        {
+            if (uri.AbsoluteUri.Contains("esearch"))
+                return (HttpStatusCode.OK, """{"esearchresult":{"count":"1","idlist":["1"]}}""");
+            return (HttpStatusCode.OK,
+                """{"result":{"uids":["1"],"1":{"accessionversion":"X","title":"x","slen":8,"moltype":"mRNA","organism":"Arabidopsis thaliana"}}}""");
+        }));
+        var svc = new NcbiService(http);
+
+        var result = await svc.SearchAsync(new SeqSearchRequest
+        {
+            Query = "x", Database = "ncbi", MaxResults = 1, // Organism omitted
+        });
+
+        Assert.Empty(result.Warnings);
+    }
+
+    // --- task 3: accession prefix vs description identity verification ---
+
+    [Fact]
+    public async Task FetchSequence_Flags_Accession_Prefix_Mismatch()
+    {
+        // The user asked for NR_003285 (a non-coding RNA prefix), but the description says
+        // "protein" — a classic wrong-version / wrong-accession trap. A soft warning must fire
+        // without dropping the record (the sequence may still be useful for inspection).
+        var http = new HttpClient(new StubHandler(uri =>
+        {
+            if (uri.AbsoluteUri.Contains("efetch.fcgi"))
+                return (HttpStatusCode.OK, ">NR_003285.1\nACGTACGT\n");
+            return (HttpStatusCode.OK,
+                """{"result":{"uids":["1"],"1":{"accessionversion":"NR_003285.1","title":"some random protein","slen":8,"moltype":"DNA"}}}""");
+        }));
+        var svc = new NcbiService(http);
+
+        var rec = await svc.FetchSequenceAsync("NR_003285.1");
+
+        Assert.NotNull(rec);
+        Assert.NotEmpty(rec!.Warnings);
+        Assert.Contains(rec.Warnings, w => w.Contains("NR_003285", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task FetchSequence_No_Warning_When_Prefix_Matches_Description()
+    {
+        // NR_ accession with a non-coding RNA description → no warning. Happy path.
+        var http = new HttpClient(new StubHandler(uri =>
+        {
+            if (uri.AbsoluteUri.Contains("efetch.fcgi"))
+                return (HttpStatusCode.OK, ">NR_003286.4\nACGTACGT\n");
+            return (HttpStatusCode.OK,
+                """{"result":{"uids":["1"],"1":{"accessionversion":"NR_003286.4","title":"18S ribosomal RNA","slen":8,"moltype":"DNA"}}}""");
+        }));
+        var svc = new NcbiService(http);
+
+        var rec = await svc.FetchSequenceAsync("NR_003286.4");
+
+        Assert.NotNull(rec);
+        Assert.Empty(rec!.Warnings);
+    }
+
+    [Fact]
+    public async Task FetchSequence_No_Warning_For_NonRefSeq_Accession()
+    {
+        // GenBank accessions (e.g. L19088) carry no type prefix — nothing to cross-check, so no
+        // warning regardless of the description text.
+        var http = new HttpClient(new StubHandler(uri =>
+        {
+            if (uri.AbsoluteUri.Contains("efetch.fcgi"))
+                return (HttpStatusCode.OK, ">L19088.1\nACGTACGT\n");
+            return (HttpStatusCode.OK,
+                """{"result":{"uids":["1"],"1":{"accessionversion":"L19088.1","title":"anything at all","slen":8,"moltype":"DNA"}}}""");
+        }));
+        var svc = new NcbiService(http);
+
+        var rec = await svc.FetchSequenceAsync("L19088.1");
+
+        Assert.NotNull(rec);
+        Assert.Empty(rec!.Warnings);
     }
 }
 
