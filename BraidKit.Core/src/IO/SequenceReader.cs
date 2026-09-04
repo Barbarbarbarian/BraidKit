@@ -145,21 +145,28 @@ public static class SequenceReader
 
     private static byte[] ParsePlainSequence(string text)
     {
-        var result = new List<byte>(text.Length);
+        // Infer the alphabet first, then encode with the matching table — nucleotide-first
+        // per-char parsing scrambles proteins (most amino-acid letters are IUPAC nucleotide
+        // letters too). Same contract as FastaReader.BuildRecord.
+        var letters = new List<char>(text.Length);
         foreach (char c in text)
         {
             if (c is ' ' or '\t' or '\n' or '\r')
                 continue;
-
-            byte b = NucleotideHelper.FromChar(c);
-            if (b == byte.MaxValue)
-            {
-                b = AminoAcidHelper.FromChar(c);
-                if (b == byte.MaxValue)
-                    throw new FormatException($"Invalid character '{c}' in plain text sequence");
-            }
-            result.Add(b);
+            letters.Add(char.ToUpperInvariant(c));
         }
-        return [.. result];
+
+        var isProtein = SequenceValidator.InferType(letters.ToArray()) == SequenceType.Protein;
+        var result = new byte[letters.Count];
+        for (int i = 0; i < letters.Count; i++)
+        {
+            byte b = isProtein
+                ? AminoAcidHelper.FromChar(letters[i])
+                : NucleotideHelper.FromChar(letters[i]);
+            if (b == byte.MaxValue)
+                throw new FormatException($"Invalid character '{letters[i]}' in plain text sequence");
+            result[i] = b;
+        }
+        return result;
     }
 }

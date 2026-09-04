@@ -45,18 +45,12 @@ public static class FastaReader
 
     private static SequenceRecord BuildRecord(string header, List<string> lines)
     {
-        int totalLength = 0;
-        foreach (var l in lines)
-        {
-            var trimmed = l.AsSpan().Trim();
-            totalLength += trimmed.Length;
-        }
-
-        var sequence = new byte[totalLength];
-        int pos = 0;
-
-        bool hasNonNucleotide = false;
-
+        // Decide the alphabet BEFORE encoding. The nucleotide and amino-acid code spaces
+        // are different, and most protein letters (A/C/D/G/H/K/M/N/R/S/T/V/W/Y) are also
+        // valid IUPAC nucleotide letters — encoding nucleotide-first scrambles every
+        // protein record. Only genuinely ambiguous input (every letter inside the
+        // DNA/IUPAC alphabet) stays nucleotide-encoded, exactly as SequenceValidator decides.
+        var letters = new List<char>(512);
         foreach (var l in lines)
         {
             var trimmed = l.AsSpan().Trim();
@@ -64,22 +58,23 @@ public static class FastaReader
             {
                 char c = trimmed[i];
                 if (c is ' ' or '\t') continue;
-
-                byte b = NucleotideHelper.FromChar(c);
-                if (b == byte.MaxValue)
-                {
-                    b = AminoAcidHelper.FromChar(c);
-                    if (b != byte.MaxValue)
-                        hasNonNucleotide = true;
-                    else
-                        throw new FormatException($"Invalid character '{c}' in sequence for header '{header}'");
-                }
-                sequence[pos++] = b;
+                letters.Add(char.ToUpperInvariant(c));
             }
         }
 
-        var type = hasNonNucleotide ? SequenceType.Protein
-            : SequenceValidator.InferType(sequence);
+        var type = SequenceValidator.InferType(letters.ToArray());
+        var isProtein = type == SequenceType.Protein;
+
+        var sequence = new byte[letters.Count];
+        for (int i = 0; i < letters.Count; i++)
+        {
+            byte b = isProtein
+                ? AminoAcidHelper.FromChar(letters[i])
+                : NucleotideHelper.FromChar(letters[i]);
+            if (b == byte.MaxValue)
+                throw new FormatException($"Invalid character '{letters[i]}' in sequence for header '{header}'");
+            sequence[i] = b;
+        }
 
         return new SequenceRecord(header, sequence, type: type);
     }
