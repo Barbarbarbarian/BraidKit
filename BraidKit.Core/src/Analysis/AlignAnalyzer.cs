@@ -27,7 +27,7 @@ public static class AlignAnalyzer
     public static string Analyze(
         string fileA, string? fileB = null,
         string matrix = "auto", int gapOpen = 0, int gapExtend = 0,
-        int start = 0, int end = 0)
+        int start = 0, int end = 0, int maxHsp = 1)
     {
         var err = ErrorResult.ValidateFile(fileA);
         if (err is not null) return err;
@@ -52,7 +52,7 @@ public static class AlignAnalyzer
             var pairs = Math.Min(recordsA.Count, recordsB.Count);
             for (int p = 0; p < pairs; p++)
             {
-                FormatPair(sb, recordsA[p], recordsB[p], matrix, gapOpen, gapExtend);
+                FormatPair(sb, recordsA[p], recordsB[p], matrix, gapOpen, gapExtend, maxHsp);
                 sb.AppendLine();
             }
 
@@ -91,12 +91,16 @@ public static class AlignAnalyzer
 
     private static void FormatPair(
         StringBuilder sb, SequenceRecord recA, SequenceRecord recB,
-        string matrixName, int gapOpen, int gapExtend)
+        string matrixName, int gapOpen, int gapExtend, int maxHsp)
     {
         var seqA = recA.Sequence;
         var seqB = recB.Sequence;
         var resolved = ResolveMatrix(matrixName, recA.Type, gapOpen, gapExtend);
-        var result = SmithWaterman.Align<byte>(seqA, seqB, resolved.Matrix, resolved.Gaps);
+
+        // maxHsp > 1 switches to the domain-architecture view (Waterman-Eggert top-N
+        // non-intersecting alignments); a noise floor of 10 keeps single-column HSPs out.
+        var hsps = SmithWaterman.AlignMultiple<byte>(seqA, seqB, resolved.Matrix, resolved.Gaps,
+            maxAlignments: maxHsp, minScore: maxHsp > 1 ? 10 : 1);
         var isProtein = recA.Type == SequenceType.Protein;
 
         sb.AppendLine($"# Pair (Smith-Waterman local alignment, {resolved.Name}, gap {resolved.Gaps.Open}+{resolved.Gaps.Extend})");
@@ -104,26 +108,36 @@ public static class AlignAnalyzer
         sb.AppendLine($"  B: {recB.Header ?? "seq-B"} ({seqB.Length:N0})");
         sb.AppendLine();
 
-        if (result.Score == 0)
+        if (hsps.Count == 0)
         {
             sb.AppendLine("  No local alignment with positive score.");
             return;
         }
 
-        var sbjctLabel = isProtein ? "residues" : "bases";
+        for (var h = 0; h < hsps.Count; h++)
+        {
+            if (hsps.Count > 1)
+                sb.AppendLine($"  HSP {h + 1}/{hsps.Count}");
+            FormatScore(sb, hsps[h], resolved, seqA.Length, seqB.Length);
+            sb.AppendLine();
+            FormatAlignment(sb, seqA, seqB, resolved.Matrix, isProtein, hsps[h]);
+            if (h + 1 < hsps.Count)
+                sb.AppendLine();
+        }
+    }
 
+    private static void FormatScore(
+        StringBuilder sb, SmithWatermanResult result, ResolvedMatrix resolved, int lenA, int lenB)
+    {
         sb.Append($"  Score: {result.Score}");
         if (resolved.CanonicalStats)
         {
             var bits = (LambdaBlosum62 * result.Score - Math.Log(KBlosum62)) / Math.Log(2);
-            var e = (double)seqA.Length * seqB.Length * Math.Pow(2, -bits);
+            var e = (double)lenA * lenB * Math.Pow(2, -bits);
             sb.Append($"  (bits {bits:F1}, E {(e == 0 ? "< 1e-300" : e.ToString("G2"))})");
         }
         sb.AppendLine();
         sb.AppendLine($"  A range: {result.StartA + 1:N0} - {result.EndA + 1:N0}, B range: {result.StartB + 1:N0} - {result.EndB + 1:N0} (1-based)");
-        sb.AppendLine();
-
-        FormatAlignment(sb, seqA, seqB, resolved.Matrix, isProtein, result);
     }
 
     private static void FormatAlignment(

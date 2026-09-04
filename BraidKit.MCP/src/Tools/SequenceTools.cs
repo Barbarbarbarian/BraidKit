@@ -363,7 +363,7 @@ internal class SequenceTools
         => McpOutput.Truncate(FingerprintAnalyzer.Analyze(filePath, start, end, cds: cds));
 
     [McpServerTool]
-    [Description("词干-后缀分解。通过 BPE 分词后发现保守基序（stem）和可变区域（suffix），用于蛋白质结构域发现。")]
+    [Description("词干-后缀分解。通过 BPE 分词后发现保守基序（stem）和可变区域（suffix）——序列组成性分段/重复模体发现。注意：这是序列统计分段，不是 domain 注释；域注释请用 ProteinAnnot。")]
     public string MorphStem(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("BPE 词汇量（默认 64）")] int vocabSize = 64,
@@ -398,8 +398,22 @@ internal class SequenceTools
         [Description("Gap open 罚分（0 = 矩阵默认：blosum62 11，dna 5）")] int gapOpen = 0,
         [Description("Gap extend 罚分（0 = 矩阵默认：blosum62 1，dna 2）")] int gapExtend = 0,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
-        [Description("区域结束（1-based，0=全序列）")] int end = 0)
-        => McpOutput.Truncate(AlignAnalyzer.Analyze(fileA, fileB, matrix, gapOpen, gapExtend, start, end));
+        [Description("区域结束（1-based，0=全序列）")] int end = 0,
+        [Description("Top-N 非重叠局部比对数（Waterman-Eggert；>1 = 域架构比对）")] int maxHsp = 1)
+        => McpOutput.Truncate(AlignAnalyzer.Analyze(fileA, fileB, matrix, gapOpen, gapExtend, start, end, maxHsp));
+
+    [McpServerTool]
+    [Description("查询 UniProt 人工审核的功能注释：domain/repeat/motif/链加工/信号肽/跨膜/活性位点/二硫键（Swiss-Prot，域注释有 Pfam/PROSITE 背书）。这是注释查询，不是从头域预测——离线从头发现 domain 需要 profile HMM，超出范围。")]
+    public async Task<string> ProteinAnnot(
+        [Description("UniProt accession（如 P00766）")] string id)
+    {
+        if (_services.TryGetValue("uniprot", out var svc) && svc is UniProtService ups)
+        {
+            var annot = await ups.FetchAnnotationsAsync(id);
+            return McpOutput.Truncate(AnnotAnalyzer.Analyze(annot.Record, annot.Features));
+        }
+        return "Error: uniprot service unavailable";
+    }
 
     [McpServerTool]
     [Description("定位氨基酸在 DNA/RNA 序列中的位置。自动寻找最长 ORF，显示目标氨基酸的密码子坐标和翻译上下文。")]

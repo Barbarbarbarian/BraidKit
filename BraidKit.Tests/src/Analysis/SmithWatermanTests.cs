@@ -200,6 +200,54 @@ public class SmithWatermanTests
         Assert.Equal(b.Skip(result.StartB).Take(result.ConsumedB), walkedB);
     }
 
+    [Fact]
+    public void AlignMultiple_Recovers_Two_Blocks_As_Non_Overlapping_Hsps()
+    {
+        // Two conserved blocks (AAAA..., BBBB...) joined by non-homologous spacers of
+        // different lengths (X vs Y, mismatch -100). Gap(40,1) makes one gapped HSP
+        // spanning both blocks (16*4 - 44 = 20) lose to reporting them separately (32 each).
+        var a = Ascii("AAAAAAAAXXXXBBBBBBBB");      // 20
+        var b = Ascii("AAAAAAAAYYYYYYBBBBBBBB");    // 22
+        var results = SmithWaterman.AlignMultiple(a, b, Match4, new GapCost(40, 1), maxAlignments: 8, minScore: 1);
+
+        Assert.Equal(2, results.Count);
+        Assert.All(results, r => Assert.Equal(32, r.Score));
+
+        // Block A first (first-encountered tie), then block B, disjoint on both axes.
+        Assert.Equal(0, results[0].StartA);
+        Assert.Equal(0, results[0].StartB);
+        Assert.Equal(12, results[1].StartA); // B block = a[12..19]
+        Assert.Equal(14, results[1].StartB); //           b[14..21]
+        Assert.True(results[0].EndA < results[1].StartA);
+        Assert.True(results[0].EndB < results[1].StartB);
+    }
+
+    [Fact]
+    public void AlignMultiple_Orders_Hsps_By_Descending_Score()
+    {
+        // Block B is one column longer (36) than block A (32), so it must be reported first
+        // even though it sits later in the sequences.
+        var a = Ascii("AAAAAAAAXXXXBBBBBBBBB");
+        var b = Ascii("AAAAAAAAYYYYYYBBBBBBBBB");
+        var results = SmithWaterman.AlignMultiple(a, b, Match4, new GapCost(40, 1));
+
+        Assert.Equal(2, results.Count);
+        Assert.Equal(36, results[0].Score);
+        Assert.Equal(12, results[0].StartA);
+        Assert.Equal(14, results[0].StartB);
+        Assert.Equal(32, results[1].Score);
+        Assert.Equal(0, results[1].StartA);
+    }
+
+    [Fact]
+    public void AlignMultiple_Stops_At_MinScore()
+    {
+        var a = Ascii("AAAAAAAAXXXXBBBBBBBB");
+        var b = Ascii("AAAAAAAAYYYYYYBBBBBBBB");
+        var results = SmithWaterman.AlignMultiple(a, b, Match4, new GapCost(40, 1), maxAlignments: 8, minScore: 40);
+        Assert.Empty(results);
+    }
+
     /// <summary>Deterministic ACGT sequence (no Random, per Sequentia test rules).</summary>
     private static byte[] Genome(int n, uint seed)
     {

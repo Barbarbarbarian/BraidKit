@@ -102,8 +102,10 @@ public sealed record SmithWatermanResult(
 ///
 /// The local semantics come from clamping every state at zero: regions whose best score
 /// dips below zero are dropped, so the reported alignment covers only the segment pair
-/// with maximal accumulated score (a single HSP). Score-only mode skips the traceback
-/// pointer matrix (O(n·m) bytes) and keeps only rolling rows.
+/// with maximal accumulated score (a single HSP). <see cref="SmithWaterman.AlignMultiple"/>
+/// extends this to the top-N non-intersecting alignments (Waterman-Eggert reduction) for
+/// domain-architecture comparison. Score-only mode skips the traceback pointer matrix
+/// (O(n·m) bytes) and keeps only rolling rows.
 /// </summary>
 public static class SmithWaterman
 {
@@ -128,7 +130,8 @@ public static class SmithWaterman
     /// <summary>
     /// Optimal local alignment of <paramref name="a"/> and <paramref name="b"/> under
     /// <paramref name="matrix"/> and affine <paramref name="gap"/>. A k-length gap costs
-    /// <c>gap.Open + k * gap.Extend</c>.
+    /// <c>gap.Open + k * gap.Extend</c>. Thin wrapper over <see cref="AlignMultiple"/>
+    /// (maxAlignments = 1).
     /// </summary>
     /// <param name="scoreOnly">Skip traceback: compute only the optimal score (O(min(m,n))
     /// working memory). Result positions and steps are left empty.</param>
@@ -138,20 +141,99 @@ public static class SmithWaterman
         bool scoreOnly = false)
         where T : IEquatable<T>
     {
+        var results = AlignMultiple(a, b, matrix, gap, maxAlignments: 1, minScore: 1, scoreOnly: scoreOnly);
+        return results.Count > 0 ? results[0] : new SmithWatermanResult(0, 0, 0, 0, 0, []);
+    }
+
+    /// <summary>
+    /// Top-N non-overlapping local alignments (Waterman-Eggert reduction): after each
+    /// traceback, the alignment's rectangular extent is masked out and the grid is
+    /// refilled, so every subsequent result is the best alignment in a region not yet
+    /// covered. This is the domain-architecture view — two proteins sharing several
+    /// domains line up as one HSP per shared domain, strongest first.
+    /// (Masking the rectangle rather than just the traceback path prevents the same
+    /// domain from being re-reported shifted by a frame; the cost is that alignments
+    /// crossing an already-covered rectangle are suppressed too.)
+    /// Cost is O(maxAlignments · n · m) — fine for proteins, revisit for genomes.
+    /// </summary>
+    /// <param name="maxAlignments">Stop after this many alignments.</param>
+    /// <param name="minScore">Stop early once the next-best score falls below this
+    /// (noise floor; scores below ~10 are single-column noise under BLOSUM62).</param>
+    /// <param name="scoreOnly">Score-only mode yields at most one result (no traceback).</param>
+    public static IReadOnlyList<SmithWatermanResult> AlignMultiple<T>(
+        ReadOnlySpan<T> a, ReadOnlySpan<T> b,
+        IScoringMatrix<T> matrix, GapCost gap,
+        int maxAlignments = 8, int minScore = 1, bool scoreOnly = false)
+        where T : IEquatable<T>
+    {
         ArgumentNullException.ThrowIfNull(matrix);
         if (gap.Open < 0 || gap.Extend < 0)
             throw new ArgumentOutOfRangeException(nameof(gap), "gap penalties must be >= 0");
+        if (maxAlignments < 1)
+            throw new ArgumentOutOfRangeException(nameof(maxAlignments), "must be >= 1");
 
         var n = a.Length;
         var m = b.Length;
         if (n == 0 || m == 0)
-            return new SmithWatermanResult(0, 0, 0, 0, 0, []);
+            return [new SmithWatermanResult(0, 0, 0, 0, 0, [])];
 
-        if (!scoreOnly && (long)n * m > MaxTracebackCells)
+        if (scoreOnly)
+        {
+            var (best, _, _, _) = Fill(a, b, matrix, gap, mask: null, scoreOnly: true, out _);
+            return [new SmithWatermanResult(best, 0, 0, 0, 0, [])];
+        }
+
+        if ((long)n * m > MaxTracebackCells)
             throw new InvalidOperationException(
                 $"n*m = {(long)n * m:N0} cells exceeds the traceback budget ({MaxTracebackCells:N0}). " +
                 "Use scoreOnly: true, or pre-seed with AnchorDiff and align windows.");
 
+        var results = new List<SmithWatermanResult>();
+        bool[]? mask = null;
+        var threshold = Math.Max(1, minScore);
+
+        for (var round = 0; round < maxAlignments; round++)
+        {
+            var (best, bestI, bestJ, bestState) = Fill(a, b, matrix, gap, mask, scoreOnly: false, out var ptr);
+            if (best < threshold || bestState == StateZero)
+                break;
+
+            var steps = Traceback(ptr, m, bestI, bestJ, bestState);
+
+            var consumedA = 0; var consumedB = 0;
+            foreach (var op in steps)
+            {
+                if (op != AlignOp.GapA) consumedA++;
+                if (op != AlignOp.GapB) consumedB++;
+            }
+
+            // Waterman-Eggert reduction: mask the alignment's full rectangular extent so
+            // later rounds cannot re-report the same region (e.g. the same block shifted
+            // by one frame).
+            mask ??= new bool[n * m];
+            for (var i = bestI - consumedA; i < bestI; i++)
+                for (var j = bestJ - consumedB; j < bestJ; j++)
+                    mask[i * m + j] = true;
+
+            results.Add(new SmithWatermanResult(best, bestI - consumedA, bestJ - consumedB, consumedA, consumedB, steps));
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// One full grid fill (Gotoh states, all clamped at zero for local semantics).
+    /// Cells flagged in <paramref name="mask"/> become walls: no state may start there or
+    /// pass through, which is what implements the Waterman-Eggert reduction.
+    /// </summary>
+    private static (int Best, int BestI, int BestJ, byte BestState) Fill<T>(
+        ReadOnlySpan<T> a, ReadOnlySpan<T> b,
+        IScoringMatrix<T> matrix, GapCost gap,
+        bool[]? mask, bool scoreOnly, out byte[]? ptr)
+        where T : IEquatable<T>
+    {
+        var n = a.Length;
+        var m = b.Length;
         var openExt = gap.Open + gap.Extend;
 
         // Rolling rows: previous (suffix 0) and current (suffix 1) per state.
@@ -167,7 +249,7 @@ public static class SmithWaterman
             mPrev[j] = NegInf; xPrev[j] = NegInf; yPrev[j] = NegInf;
         }
 
-        var ptr = scoreOnly ? null : new byte[n * m];
+        ptr = scoreOnly ? null : new byte[n * m];
 
         var best = 0;
         var bestI = 0; var bestJ = 0; var bestState = StateZero;
@@ -183,6 +265,16 @@ public static class SmithWaterman
 
             for (var j = 1; j <= m; j++)
             {
+                var idx = rowBase + j - 1;
+                if (mask is not null && mask[idx])
+                {
+                    hCur[j] = 0;
+                    mCur[j] = NegInf; xCur[j] = NegInf; yCur[j] = NegInf;
+                    if (ptr is not null) ptr[idx] = StateZero;
+                    diagH = hPrev[j];
+                    continue;
+                }
+
                 // Pair state: best prefix (any state) + this pair.
                 var mVal = diagH + matrix.Score(ai, b[j - 1]);
 
@@ -207,7 +299,7 @@ public static class SmithWaterman
                 if (hVal <= 0) { hVal = 0; state = StateZero; }
 
                 mCur[j] = mVal; xCur[j] = xVal; yCur[j] = yVal; hCur[j] = hVal;
-                if (ptr is not null) ptr[rowBase + j - 1] = (byte)(state | xFlag | yFlag);
+                if (ptr is not null) ptr[idx] = (byte)(state | xFlag | yFlag);
 
                 if (hVal > best)
                 {
@@ -224,16 +316,22 @@ public static class SmithWaterman
             (yPrev, yCur) = (yCur, yPrev);
         }
 
-        if (best == 0 || scoreOnly || ptr is null)
-            return new SmithWatermanResult(best, 0, 0, 0, 0, []);
+        return (best, bestI, bestJ, bestState);
+    }
 
-        // Traceback from the global maximum back to a zero cell (the alignment start).
-        // Steps are emitted back-to-front, then reversed.
+    /// <summary>
+    /// Walks the pointer grid from the global maximum back to a zero cell (the alignment
+    /// start). Steps are emitted back-to-front, then reversed.
+    /// </summary>
+    private static List<AlignOp> Traceback(byte[] ptr, int m, int bestI, int bestJ, byte bestState)
+    {
         var steps = new List<AlignOp>();
+
         var ti = bestI; var tj = bestJ; var st = bestState;
         while (st != StateZero && ti >= 1 && tj >= 1)
         {
             var idx = (ti - 1) * m + (tj - 1);
+
             switch (st)
             {
                 case StatePair:
@@ -257,15 +355,8 @@ public static class SmithWaterman
                     break;
             }
         }
+
         steps.Reverse();
-
-        var consumedA = 0; var consumedB = 0;
-        foreach (var op in steps)
-        {
-            if (op != AlignOp.GapA) consumedA++;
-            if (op != AlignOp.GapB) consumedB++;
-        }
-
-        return new SmithWatermanResult(best, bestI - consumedA, bestJ - consumedB, consumedA, consumedB, steps);
+        return steps;
     }
 }

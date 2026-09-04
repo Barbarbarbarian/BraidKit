@@ -127,6 +127,39 @@ fetchCmd.SetAction(async (parseResult, token) =>
 });
 rootCmd.Subcommands.Add(fetchCmd);
 
+// --- annot ---
+// Curated feature-table lookup (domains, motifs, chains, active sites, disulfides...).
+// This is annotation lookup, not de-novo domain prediction — the Swiss-Prot/Pfam facts
+// come from UniProt; offline de-novo domain discovery would need profile HMMs.
+var anCmd = new Command("annot", "Fetch UniProt curated annotations (domains, motifs, chains, sites)");
+var anDbArg = new Argument<string>("database") { Description = "Database: uniprot" };
+var anIdArg = new Argument<string>("id") { Description = "Accession (e.g. P00766)" };
+anCmd.Arguments.Add(anDbArg);
+anCmd.Arguments.Add(anIdArg);
+anCmd.SetAction(async (parseResult, token) =>
+{
+    var db = parseResult.GetValue(anDbArg)!;
+    var id = parseResult.GetValue(anIdArg)!;
+
+    if (db != "uniprot")
+    {
+        Console.Error.WriteLine($"Unsupported database: {db}. annot currently supports: uniprot");
+        return;
+    }
+
+    try
+    {
+        using var http = new HttpClient(new HttpClientHandler());
+        var annot = await new UniProtService(http).FetchAnnotationsAsync(id);
+        Console.WriteLine(AnnotAnalyzer.Analyze(annot.Record, annot.Features));
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"Error: {ex.Message}");
+    }
+});
+rootCmd.Subcommands.Add(anCmd);
+
 // --- databases ---
 var dbCmd = new Command("databases", "List supported sequence databases");
 dbCmd.SetAction(_ =>
@@ -711,11 +744,13 @@ var saFileBOpt = new Option<string?>("--file-b", "-b") { Description = "Second f
 var saMatrixOpt = new Option<string>("--matrix", "-m") { DefaultValueFactory = _ => "auto", Description = "Scoring matrix: auto | blosum62 | dna" };
 var saGapOpenOpt = new Option<int>("--gap-open") { DefaultValueFactory = _ => 0, Description = "Gap open penalty (0 = matrix default: blosum62 11, dna 5)" };
 var saGapExtendOpt = new Option<int>("--gap-extend") { DefaultValueFactory = _ => 0, Description = "Gap extend penalty (0 = matrix default: blosum62 1, dna 2)" };
+var saMaxHspOpt = new Option<int>("--max-hsp") { DefaultValueFactory = _ => 1, Description = "Top-N non-overlapping local alignments (Waterman-Eggert; >1 = domain-architecture comparison)" };
 saCmd.Arguments.Add(saFileAArg);
 saCmd.Options.Add(saFileBOpt);
 saCmd.Options.Add(saMatrixOpt);
 saCmd.Options.Add(saGapOpenOpt);
 saCmd.Options.Add(saGapExtendOpt);
+saCmd.Options.Add(saMaxHspOpt);
 saCmd.Options.Add(regionStartOpt);
 saCmd.Options.Add(regionEndOpt);
 saCmd.SetAction(parseResult =>
@@ -725,9 +760,10 @@ saCmd.SetAction(parseResult =>
     var matrix = parseResult.GetValue(saMatrixOpt);
     var gapOpen = parseResult.GetValue(saGapOpenOpt);
     var gapExtend = parseResult.GetValue(saGapExtendOpt);
+    var maxHsp = parseResult.GetValue(saMaxHspOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
-    Console.WriteLine(AlignAnalyzer.Analyze(fileA, fileB, matrix, gapOpen, gapExtend, start, end));
+    Console.WriteLine(AlignAnalyzer.Analyze(fileA, fileB, matrix, gapOpen, gapExtend, start, end, maxHsp));
 });
 rootCmd.Subcommands.Add(saCmd);
 

@@ -163,6 +163,12 @@ CLI/MCP 参数：`--simple`（回退）、`--min-anchor`（默认 16，越小越
 - **bit score/E value 只在 BLOSUM62+gap(11,1) 时输出**（Karlin-Altschul 经验常数 λ=0.267, K=0.041，Altschul 1997）；其他组合只报裸分，别硬套。
 - 原语泛型 `Align<T>(a, b, IScoringMatrix<T>, GapCost, scoreOnly)`，矩阵可注入——同一份 DP 服务蛋白（BLOSUM62）、DNA（+5/−4）、二进制（任意 256×256 `DenseByteMatrix`）。traceback 需 O(n·m) 字节指针矩阵，超 `MaxTracebackCells`（2^27）抛异常，改用 `scoreOnly: true`。
 - BLOSUM62 表在 `Core/Sequences/ScoringMatrices.cs`，按 `AminoAcid` 编码 0-19 直接索引（枚举顺序恰为 BLOSUM62 标准行列序 A R N D C Q E G H I L K M F P S T W Y V）；Stop/Gap/Unknown 按 X（−1）计。
+- **多域比对**：`--max-hsp N`（默认 1）走 Sequentia `AlignMultiple`（Waterman-Eggert 简化版）：每报告一个 HSP 就屏蔽其**矩形范围**再重填，N 个最强的不重叠 HSP 按分数降序。矩形屏蔽防"同域错帧重报"，代价是跨越已覆盖矩形的比对也被抑制（tPA vs uPA 实测：蛋白酶域 E=5.3e-91 一枝独秀，kringle 对应被主 HSP 矩形吞掉）。`--max-hsp > 1` 时分析器用 minScore=10 噪声地板。
+
+## annot（UniProt 功能注释查询）
+
+`AnnotAnalyzer` + `UniProtService.FetchAnnotationsAsync`：拉取 Swiss-Prot 人工审核的 feature 表（Domain/Region/Repeat/Motif/Chain/Peptide/Signal/Transmembrane/Active site/Binding site/Site/Disulfide bond/COMPBIAS），按类别分组的 markdown 输出。CLI `annot uniprot <id>`，MCP `protein_annot`。**定位**：域注释查询（Pfam/PROSITE 背书的事实），不是从头域预测——离线从头发现 domain 需要 profile HMM（HMMER 领地，明确不做）。MorphStem 是序列统计分段，措辞已与域注释划清界限。
+- UniProt REST 字段词表跟随 FT 行键：`ft_act_site`（非 ft_active）、`ft_compbias`（非 ft_compositionally_biased）、`ft_propep`（非 ft_propeptd）——写错会被 API 400，已用 live 端点验证。
 
 ## FastaReader 蛋白编码（已修复的坑）
 
