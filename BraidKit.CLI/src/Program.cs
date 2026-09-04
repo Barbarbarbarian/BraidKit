@@ -700,6 +700,37 @@ sdCmd.SetAction(parseResult =>
 });
 rootCmd.Subcommands.Add(sdCmd);
 
+// --- seq-align ---
+// Smith-Waterman optimal local alignment. Where seq-diff's exact anchors fail (remote
+// homology, ~30-90% identity), the graded substitution matrix still accumulates signal —
+// every column contributes, mismatches inside conserved regions included. Pairs with the
+// online blast: BLAST searches a database; seq-align confirms a specific pair offline.
+var saCmd = new Command("seq-align", "Optimal local alignment of two sequences (Smith-Waterman; BLOSUM62 for proteins, +5/-4 for DNA)");
+var saFileAArg = new Argument<string>("file-a") { Description = "First FASTA/FASTQ file" };
+var saFileBOpt = new Option<string?>("--file-b", "-b") { Description = "Second file (omit for self-alignment)" };
+var saMatrixOpt = new Option<string>("--matrix", "-m") { DefaultValueFactory = _ => "auto", Description = "Scoring matrix: auto | blosum62 | dna" };
+var saGapOpenOpt = new Option<int>("--gap-open") { DefaultValueFactory = _ => 0, Description = "Gap open penalty (0 = matrix default: blosum62 11, dna 5)" };
+var saGapExtendOpt = new Option<int>("--gap-extend") { DefaultValueFactory = _ => 0, Description = "Gap extend penalty (0 = matrix default: blosum62 1, dna 2)" };
+saCmd.Arguments.Add(saFileAArg);
+saCmd.Options.Add(saFileBOpt);
+saCmd.Options.Add(saMatrixOpt);
+saCmd.Options.Add(saGapOpenOpt);
+saCmd.Options.Add(saGapExtendOpt);
+saCmd.Options.Add(regionStartOpt);
+saCmd.Options.Add(regionEndOpt);
+saCmd.SetAction(parseResult =>
+{
+    var fileA = parseResult.GetValue(saFileAArg)!;
+    var fileB = parseResult.GetValue(saFileBOpt);
+    var matrix = parseResult.GetValue(saMatrixOpt);
+    var gapOpen = parseResult.GetValue(saGapOpenOpt);
+    var gapExtend = parseResult.GetValue(saGapExtendOpt);
+    var start = parseResult.GetValue(regionStartOpt);
+    var end = parseResult.GetValue(regionEndOpt);
+    Console.WriteLine(AlignAnalyzer.Analyze(fileA, fileB, matrix, gapOpen, gapExtend, start, end));
+});
+rootCmd.Subcommands.Add(saCmd);
+
 // --- locate ---
 var locCmd = new Command("locate", "Locate an amino acid position in a DNA/RNA sequence");
 var locFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };

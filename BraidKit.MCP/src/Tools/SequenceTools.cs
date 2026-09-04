@@ -390,6 +390,18 @@ internal class SequenceTools
         => McpOutput.Truncate(SequenceDiffAnalyzer.Analyze(fileA, fileB, context, start, end, cds, translate, simple, minAnchor));
 
     [McpServerTool]
+    [Description("Smith-Waterman 最优局部比对。用替换矩阵（蛋白 BLOSUM62 / DNA +5/-4）逐列分级评分，适合远程同源判定（约 30-90% 同一性）——seq-diff 的精确锚点在此区间失效。返回比对分数（BLOSUM62+gap 11+1 时含 bit score/E value）、同一性/正分列/gap 比例、两序列对应区间和残基级比对。与 BLAST 分工：BLAST 搜库，本工具离线确认特定两条序列的同源关系。")]
+    public string SeqAlign(
+        [Description("第一条序列 FASTA/FASTQ 文件路径")] string fileA,
+        [Description("第二条序列文件（省略则自比对）")] string? fileB = null,
+        [Description("打分矩阵: auto | blosum62 | dna（默认 auto，按序列类型选择）")] string matrix = "auto",
+        [Description("Gap open 罚分（0 = 矩阵默认：blosum62 11，dna 5）")] int gapOpen = 0,
+        [Description("Gap extend 罚分（0 = 矩阵默认：blosum62 1，dna 2）")] int gapExtend = 0,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(AlignAnalyzer.Analyze(fileA, fileB, matrix, gapOpen, gapExtend, start, end));
+
+    [McpServerTool]
     [Description("定位氨基酸在 DNA/RNA 序列中的位置。自动寻找最长 ORF，显示目标氨基酸的密码子坐标和翻译上下文。")]
     public string Locate(
         [Description("FASTA/FASTQ 文件路径")] string filePath,

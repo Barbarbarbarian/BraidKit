@@ -155,6 +155,19 @@ CLI/MCP 参数：`--simple`（回退）、`--min-anchor`（默认 16，越小越
 
 **算法来自 BinToolkit 反哺**：AnchorDiff 最初为二进制 patch/build diff 设计，泛型 `Compare<T> where T : IEquatable<T>`，字母表无关——同一份代码同时服务二进制（byte）和生物（byte 编码的核苷酸/氨基酸）。BraidKit 的 `byte[]` 序列（`SequenceRecord.Sequence`，`NucleotideHelper`/`AminoAcidHelper` 编码）直接喂给 `Compare<byte>`，编码映射在 AnchorDiff 内部统一。
 
+## seq-align（Smith-Waterman 局部比对）
+
+`AlignAnalyzer.Analyze` + Sequentia `Core/SmithWaterman.cs`（仿射 gap 的 Gotoh 实现，单最优 HSP）。**定位**：seq-diff 的精确锚点需要长完美匹配，在 ~30-90% 同一性的远程同源区间失效；打分矩阵逐列分级评分，保守替换仍累积信号。实测 elastase(P00772) vs chymotrypsinogen(P00766)：seq-diff 报 0 锚点 / 7.3% identity，seq-align 报 39.5% identity / 56.8% positives / E=2.6e-45，催化 Ser 附近 `GDSGGPL` 模体逐位对上。与 BLAST 分工：BLAST 搜库，seq-align 离线确认特定两条序列的残基级对应。
+
+- CLI `seq-align` / MCP `seq_align`：`--matrix auto|blosum62|dna`（auto 按序列类型）、`--gap-open/--gap-extend`（0=矩阵默认：blosum62 11+1，dna 5+2）。gap 长 k 计价 `Open + k×Extend`（BLAST 约定）。
+- **bit score/E value 只在 BLOSUM62+gap(11,1) 时输出**（Karlin-Altschul 经验常数 λ=0.267, K=0.041，Altschul 1997）；其他组合只报裸分，别硬套。
+- 原语泛型 `Align<T>(a, b, IScoringMatrix<T>, GapCost, scoreOnly)`，矩阵可注入——同一份 DP 服务蛋白（BLOSUM62）、DNA（+5/−4）、二进制（任意 256×256 `DenseByteMatrix`）。traceback 需 O(n·m) 字节指针矩阵，超 `MaxTracebackCells`（2^27）抛异常，改用 `scoreOnly: true`。
+- BLOSUM62 表在 `Core/Sequences/ScoringMatrices.cs`，按 `AminoAcid` 编码 0-19 直接索引（枚举顺序恰为 BLOSUM62 标准行列序 A R N D C Q E G H I L K M F P S T W Y V）；Stop/Gap/Unknown 按 X（−1）计。
+
+## FastaReader 蛋白编码（已修复的坑）
+
+原实现"逐字符先核苷酸、失败再氨基酸"解析——但 IUPAC 核苷酸字母集（A/C/D/G/H/K/M/N/R/S/T/V/W/Y）与氨基酸字母表大量重叠，蛋白序列里这些字母全被按核苷酸编码（H=13、G=3、W=8…），只有 E/F/I/L/P/Q 幸存，且 `Type` 仍标 Protein——所有按码分析蛋白 FASTA 的功能（report 组成、motif、seq-align）全部吃进乱码。现在 `FastaReader.BuildRecord` 与 `SequenceReader.ParsePlainSequence` 都**先 `SequenceValidator.InferType` 定字母表、再整条编码**；纯 IUPAC 可读的输入仍按核苷酸（与既有行为一致，这是裸 FASTA 的固有歧义）。回归测试：FastaReaderTests 的 `Read_ProteinSequence_EncodesEveryLetter_AsAminoAcid` 和 `Read_AllTwentyAminoAcids_RoundTrips`。
+
 ## search 命令
 
 支持三种输入：
