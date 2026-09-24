@@ -183,6 +183,20 @@ internal class SequenceTools
         => McpOutput.Truncate(RepeatsAnalyzer.Analyze(filePath, minLength, topN, start, end, cds: cds));
 
     [McpServerTool]
+    [Description("规律间距重复阵列检测（CRISPR/ART/DGR 式）：错配容忍的拷贝 + 近恒定间距链 + shuffle 显著性。与 repeats（哪些模式重复出现）不同，回答\"拷贝是否排成阵列\"。GenBank 输入自动排除编码重复并报告回文核心。")]
+    public string RepeatArray(
+        [Description("FASTA/FASTQ/GenBank 文件路径")] string filePath,
+        [Description("每阵列最少拷贝数（默认 3）")] int minCopies = 3,
+        [Description("种子词长 4-16（默认 10）")] int seedLen = 10,
+        [Description("拷贝与种子最大错配数（默认 1）")] int mismatch = 1,
+        [Description("最小起始距（默认 60）")] int spacingMin = 60,
+        [Description("最大起始距（默认 600）")] int spacingMax = 600,
+        [Description("shuffle 零假设次数（默认 100，0=跳过检验）")] int shuffles = 100,
+        [Description("区域起始（1-based，0=全序列）")] int start = 0,
+        [Description("区域结束（1-based，0=全序列）")] int end = 0)
+        => McpOutput.Truncate(RepeatArrayAnalyzer.Analyze(filePath, minCopies, seedLen, mismatch, spacingMin, spacingMax, shuffles, start, end));
+
+    [McpServerTool]
     [Description("逐点互信息分析。检测碱基/氨基酸之间的位置关联。支持多尺度分析。")]
     public string Pmi(
         [Description("FASTA/FASTQ 文件路径")] string filePath,

@@ -292,6 +292,39 @@ repeatsCmd.SetAction(parseResult =>
 });
 rootCmd.Subcommands.Add(repeatsCmd);
 
+// --- repeat-array ---
+var raCmd = new Command("repeat-array", "Detect regularly spaced repeat arrays (CRISPR/ART/DGR-style: mismatched copies at near-constant spacing)");
+var raFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ/GenBank file path" };
+var raMinCopiesOpt = new Option<int>("--min-copies", "-c") { DefaultValueFactory = _ => 3, Description = "Minimum copies per array" };
+var raSeedLenOpt = new Option<int>("--seed-len") { DefaultValueFactory = _ => 10, Description = "Seed word length (4-16)" };
+var raMismatchOpt = new Option<int>("--mismatch") { DefaultValueFactory = _ => 1, Description = "Max mismatches between copy and seed" };
+var raSpacingMinOpt = new Option<int>("--spacing-min") { DefaultValueFactory = _ => 60, Description = "Min start-to-start spacing" };
+var raSpacingMaxOpt = new Option<int>("--spacing-max") { DefaultValueFactory = _ => 600, Description = "Max start-to-start spacing" };
+var raShufflesOpt = new Option<int>("--shuffles") { DefaultValueFactory = _ => 100, Description = "Shuffle nulls for significance (0 = skip testing)" };
+raCmd.Arguments.Add(raFileArg);
+raCmd.Options.Add(raMinCopiesOpt);
+raCmd.Options.Add(raSeedLenOpt);
+raCmd.Options.Add(raMismatchOpt);
+raCmd.Options.Add(raSpacingMinOpt);
+raCmd.Options.Add(raSpacingMaxOpt);
+raCmd.Options.Add(raShufflesOpt);
+raCmd.Options.Add(regionStartOpt);
+raCmd.Options.Add(regionEndOpt);
+raCmd.SetAction(parseResult =>
+{
+    var file = parseResult.GetValue(raFileArg)!;
+    var minCopies = parseResult.GetValue(raMinCopiesOpt);
+    var seedLen = parseResult.GetValue(raSeedLenOpt);
+    var mismatch = parseResult.GetValue(raMismatchOpt);
+    var spacingMin = parseResult.GetValue(raSpacingMinOpt);
+    var spacingMax = parseResult.GetValue(raSpacingMaxOpt);
+    var shuffles = parseResult.GetValue(raShufflesOpt);
+    var start = parseResult.GetValue(regionStartOpt);
+    var end = parseResult.GetValue(regionEndOpt);
+    Console.WriteLine(RepeatArrayAnalyzer.Analyze(file, minCopies, seedLen, mismatch, spacingMin, spacingMax, shuffles, start, end));
+});
+rootCmd.Subcommands.Add(raCmd);
+
 // --- pmi ---
 var pmiCmd = new Command("pmi", "Pointwise mutual information (base/residue association)");
 var pmiFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };

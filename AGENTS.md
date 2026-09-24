@@ -4,7 +4,7 @@
 
 ```bash
 dotnet build                         # 全量
-dotnet test                          # 183 xunit 测试
+dotnet test                          # 259 xunit 测试
 dotnet publish BraidKit.CLI -c Release -o dist  # AOT 原生单文件
 ```
 
@@ -165,6 +165,17 @@ CLI/MCP 参数：`--simple`（回退）、`--min-anchor`（默认 16，越小越
 - BLOSUM62 表在 `Core/Sequences/ScoringMatrices.cs`，按 `AminoAcid` 编码 0-19 直接索引（枚举顺序恰为 BLOSUM62 标准行列序 A R N D C Q E G H I L K M F P S T W Y V）；Stop/Gap/Unknown 按 X（−1）计。
 - **多域比对**：`--max-hsp N`（默认 1）走 Sequentia `AlignMultiple`（Waterman-Eggert 简化版）：每报告一个 HSP 就屏蔽其**矩形范围**再重填，N 个最强的不重叠 HSP 按分数降序。矩形屏蔽防"同域错帧重报"，代价是跨越已覆盖矩形的比对也被抑制（tPA vs uPA 实测：蛋白酶域 E=5.3e-91 一枝独秀，kringle 对应被主 HSP 矩形吞掉）。`--max-hsp > 1` 时分析器用 minScore=10 噪声地板。
 
+## repeat-array（规律间距重复阵列检测）
+
+`RepeatArrayAnalyzer` + Sequentia `Core/RepeatArray.cs`。**定位**：回答"近同源拷贝是否按近恒定间距**排成阵列**"——CRISPR 阵列、ART 位点、DGR 重复对、VNTR 的共同结构信号。与 `repeats` 互补：repeats（后缀数组精确极大重复）回答"哪些模式重复出现、位置集合无序"；repeat-array 容忍拷贝间错配、只认**规律排列**。算法规格来自 ART pre-print（Yoon et al. 2026, Methods）：高频精确种子词 → 错配容忍拷贝定位 → 近恒定间距链（30% 容差、允许跳过一个丢失拷贝）→ 列多数投票共识定界（≥80% 列）→ 信息含量链计分 vs 单碱基 shuffle 零假设（100 次，固定 PRNG 种子，确定性输出）。
+
+- **双层架构**：字母表泛型核心在 Sequentia `RepeatArray`（BinToolkit 仓库维护，`./sync-sequentia.sh` 同步）；生物语义层在 BraidKit：GenBank 输入自动**排除编码重复**（间距全为 3 的倍数且拷贝全落在一个 CDS 内 → 标记 coding 移出阵列报告）、共识上找**回文核心**（≤len/3 错配的自反向互补子串，≥6nt，茎环潜力启发式——真二级结构判定是 ViennaRNA 领地）。
+- CLI `repeat-array` / MCP `RepeatArray`：`--min-copies`(3) `--seed-len`(10) `--mismatch`(1) `--spacing-min`(60) `--spacing-max`(600) `--shuffles`(100) + `--start/--end`。GenBank 输出基因组坐标，其他格式输出区域相对坐标。区域 >100 kb 自动降 shuffles 到 20（null 代价 ×shuffles，核心按 3-6 kb 窗口设计）。
+- **mismatch=1 是校准过的默认，别随手调 2**：4 字母表上 10-mer 的 2-邻域让 shuffle 零假设里也形成同量级机会链，真实位点分数不再显著（SA1 实测调 2 后一无所获——优雅失败而非垃圾输出）。论文同样只在粗扫用 2、定界用 ≤1。
+- **阳性对照（真实数据，Samples/art-array/）**：MarsHill `MW248466.1` RT（QQM14740.1, 215089..216594）上游检出 **5 拷贝**、共识含论文的 14-nt 回文核心 `ATATGAATACGTAT`、spacer 156-196（论文 Fig 3B：5 repeats，spacer 范围 120-220）✓。SA1 `MW218148.1` 论文记录区域 9,448-10,646 检出同周期阵列，严格命中 4/7 拷贝（前置单元分化超出 1-错配容忍；论文自己的标注也用 26-nt 共识 21/26 阈值才拿全 7 个）。
+- **已知行为**：同一 ~200nt 周期不同相位的种子家族会各自报告（MarsHill/SA1 都出现 2-3 个相位家族）——这不是重复误报：ART 的 ~200nt 单元内部本就含 3-21 个短重复（论文补充材料），相位家族是同一单元结构的切面。
+- `IO/GenBankLocation.cs`（`GenBankLocationParser.TryParse`）：feature Location 字符串首次坐标化（`a..b`/`<`/`>`/`complement`，join 等复合位置返回 false 跳过）——编码排除和后续邻域工具的地基。
+
 ## annot（UniProt 功能注释查询）
 
 `AnnotAnalyzer` + `UniProtService.FetchAnnotationsAsync`：拉取 Swiss-Prot 人工审核的 feature 表（Domain/Region/Repeat/Motif/Chain/Peptide/Signal/Transmembrane/Active site/Binding site/Site/Disulfide bond/COMPBIAS），按类别分组的 markdown 输出。CLI `annot uniprot <id>`，MCP `protein_annot`。**定位**：域注释查询（Pfam/PROSITE 背书的事实），不是从头域预测——离线从头发现 domain 需要 profile HMM（HMMER 领地，明确不做）。MorphStem 是序列统计分段，措辞已与域注释划清界限。
@@ -195,7 +206,7 @@ CLI/MCP 参数：`--simple`（回退）、`--min-anchor`（默认 16，越小越
 ## 测试
 
 - xunit，单项目 `BraidKit.Tests/`
-- 183 测试，全部 fast（无真实网络依赖；ClinVar 用 mock HTTP，其余纯结构）
+- 259 测试，全部 fast（无真实网络依赖；ClinVar 用 mock HTTP，其余纯结构）
 - 覆盖所有分析器 + 数据源 + IO + Sequentia 算法
 
 ## Gitignore 注意事项
