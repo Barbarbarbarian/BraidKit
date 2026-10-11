@@ -5,7 +5,7 @@
 搜索在线序列数据库。
 
 ```bash
-# NCBI GenBank 搜索基因
+# NCBI GenBank 搜索基因（拉丁双名自动识别为物种过滤）
 bin/BraidKit search-seq ncbi "BRCA1" --organism human --max 10
 
 # cBioPortal 搜索肿瘤突变
@@ -14,25 +14,34 @@ bin/BraidKit search-seq cbioportal "TP53" --organism brca --max 10
 # UniProt 搜索蛋白质
 bin/BraidKit search-seq uniprot "P04637" --max 5
 
-# Ensembl 搜索基因组
+# Ensembl —— 仅支持基因符号查找（REST 无自由文本搜索），必须带物种
 bin/BraidKit search-seq ensembl "BRCA2" --organism human --max 10
 ```
 
 输出：匹配记录的 accession、名称、长度、数据库链接。
 
+> **能力边界**：`search-seq ensembl` 只做**物种 + 基因符号**精确查找（Ensembl REST 没有自由文本搜索端点）。自由文本/关键词搜索用 ncbi 或 uniprot。
+
 > UniProt 搜索默认仅返回 Swiss-Prot 审核条目（`reviewed:true`），减少错误命中。搜不到时在 query 里加 `reviewed:false`。
 
 ## fetch-seq
 
-按 accession ID 下载序列，保存为 FASTA 文件。
+按 accession ID 下载序列，保存为 FASTA 文件。支持区间抓取与超时控制。
 
 ```bash
 bin/BraidKit fetch-seq ncbi NM_000546  ./output
 bin/BraidKit fetch-seq ncbi NC_045512  ./output
 bin/BraidKit fetch-seq uniprot P04637  ./output
+
+# 大染色体:用 --region 分块取(1-based 含端),否则可能超时
+bin/BraidKit fetch-seq ncbi CM001379.3 ./output --region 1-2000000
+# 超时可调(默认 300 秒)
+bin/BraidKit fetch-seq ncbi CM001379.3 ./output --region 1-8000000 --timeout 600
 ```
 
-输出：`<accession>.fasta` 文件。
+输出：`<accession>.fasta` 文件（区间抓取时文件名与 header 带 `:start-stop` 标记）。
+
+> 仅 ncbi/ensembl 支持区间；uniprot 对 --region 报错（不静默忽略）。
 
 ## databases
 
@@ -111,6 +120,27 @@ bin/BraidKit blast-fetch <rid>
 # 保存报告
 bin/BraidKit blast-fetch ABC1234567-ENZ5W3T0001 > result.txt
 ```
+
+---
+
+## annot — UniProt 注释查询
+
+查 UniProt 精审注释（结构域、基序、结合位点、二硫键）。
+
+```bash
+# 直接查 UniProt 蛋白
+bin/BraidKit annot uniprot P04864
+
+# 从 GenBank 核酸 accession 自动定位对应蛋白（三级解析链）
+bin/BraidKit annot ncbi NM_000546.6
+```
+
+`annot ncbi` 的解析链：
+1. **GeneID xref**：从 GenBank 记录提取 GeneID，精确查 UniProt 交叉引用
+2. **基因名回退**：gene + organism_name 文本检索
+3. **肽段兜底**：取概念翻译的中间 50aa 做 UniProt Peptide Search（服务可用时）——能救 VP1/VP2 这类跨数据库命名不一致
+
+命中处理：唯一命中直接输出注释；多命中列候选；零命中给可操作错误。
 
 ---
 

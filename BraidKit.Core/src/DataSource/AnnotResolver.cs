@@ -26,6 +26,12 @@ public static partial class AnnotResolver
     [GeneratedRegex(@"^\s*ORGANISM\s+(.+)$", RegexOptions.Multiline)]
     private static partial Regex OrganismRegex();
 
+    [GeneratedRegex(@"/translation=""([^""]+)""")]
+    private static partial Regex TranslationRegex();
+
+    /// <summary>Length of the peptide slice used for UniProt peptide search (7–140 allowed; 50 is specific enough).</summary>
+    private const int PeptideLength = 50;
+
     /// <summary>One UniProt candidate protein for the resolved nucleotide record.</summary>
     public sealed record Candidate(string Accession, string? Name, string? Gene, string? Organism);
 
@@ -91,6 +97,82 @@ public static partial class AnnotResolver
             notes.Add($"GeneID xref found no UniProt entries; fell back to gene name search (\"{gene}\").");
         }
 
+        // 3. Sequence-based fallback (UniProt Peptide Search). This is what actually rescues the
+        // VP1/VP2 naming mess: parvovirus VP2 is annotated inside the VP1 entry, so NO text query
+        // for "VP2" can find it — but a 50-aa slice of the concept translation IS a substring of
+        // the VP1/VP2 polyprotein. Take the middle slice, not the N-term: signal peptides and
+        // initiator-M processing make the first residues unreliable.
+        if (candidates.Count == 0)
+        {
+            var translation = TranslationRegex().Matches(gbText)
+                .Select(m => new string(m.Groups[1].Value.Where(char.IsLetter).ToArray()))
+                .FirstOrDefault(t => t.Length >= PeptideLength);
+            if (translation is not null)
+            {
+                var mid = (translation.Length - PeptideLength) / 2;
+                var peptide = translation.Substring(mid, PeptideLength);
+                try
+                {
+                    // Independent short timeout: the peptide-search service has been observed
+                    // returning 503/hanging for minutes; annot must degrade, not freeze.
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                    var accessions = await PeptideSearchAsync(uniprot.HttpClient, peptide, cts.Token);
+                    notes.Add($"Gene name search found nothing; fell back to UniProt peptide search " +
+                              $"({PeptideLength}-aa slice of the concept translation).");
+                    foreach (var acc in accessions)
+                    {
+                        try
+                        {
+                            var annot = await uniprot.FetchAnnotationsAsync(acc);
+                            if (seen.Add(acc))
+                                candidates.Add(new Candidate(acc, annot.Record.Name, gene, annot.Record.Organism));
+                        }
+                        catch { /* accession from peptide search that no longer resolves — skip */ }
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    notes.Add("Peptide-search fallback timed out (service slow or down); skipped.");
+                }
+                catch (Exception ex)
+                {
+                    notes.Add($"Peptide-search fallback unavailable ({ex.Message.Split('\n')[0]}); skipped.");
+                }
+            }
+            else
+            {
+                notes.Add("No /translation qualifier in the GenBank record — sequence fallback unavailable.");
+            }
+        }
+
         return new ResolveResult(candidates, notes, organism);
+    }
+
+    /// <summary>
+    /// Query the UniProt Peptide Search API (exact substring match over all UniProtKB proteins).
+    /// The documented call is a POST that either returns accessions directly or redirects to a
+    /// job URL that <see cref="HttpClient"/> follows automatically. Returns Swiss-Prot accessions
+    /// only (spOnly) — curated entries are what annot displays anyway.
+    /// NOTE (2026-06): the service has been observed down (GET 405 on asyncrest, POST hang,
+    /// 503 across servlet paths). Callers must wrap this with a timeout and degrade gracefully.
+    /// </summary>
+    private static async Task<List<string>> PeptideSearchAsync(HttpClient http, string peptide, CancellationToken ct)
+    {
+        using var content = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["peps"] = peptide,
+            ["spOnly"] = "true",
+            ["lEQi"] = "off",
+        });
+        using var response = await http.PostAsync(
+            "https://peptidesearch.uniprot.org/asyncrest", content, ct).ConfigureAwait(false);
+        var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        return body
+            .Split(new[] { ',', '\n', '\r', ' ', ';' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(s => s.Trim())
+            .Where(s => s.Length is >= 6 and <= 10 && s.All(char.IsLetterOrDigit))
+            .Distinct()
+            .Take(10)
+            .ToList();
     }
 }

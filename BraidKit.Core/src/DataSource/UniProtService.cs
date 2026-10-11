@@ -23,6 +23,10 @@ public sealed class UniProtService : ISequenceService
 
     private readonly HttpClient _http;
 
+    /// <summary>Exposed for sibling services (AnnotResolver's peptide-search fallback) that
+    /// hit other UniProt-hosted endpoints on the same connection pool.</summary>
+    public HttpClient HttpClient => _http;
+
     public string DatabaseName => "uniprot";
 
     public UniProtService(HttpClient http)

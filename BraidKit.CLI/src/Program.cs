@@ -143,9 +143,12 @@ fetchCmd.SetAction(async (parseResult, token) =>
     SeqRecord? record;
     try
     {
-        // Per-call HttpClient so --timeout is scoped to this fetch (CLI owns the lifecycle).
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(Math.Max(1, timeout)) };
-        record = await ServiceFactory.Create(db, http)!.FetchSequenceAsync(id,
+        // Handler overload + explicit timeout. The HttpClient overload would silently DROP the
+        // timeout for NCBI (it builds a fresh default client for the retry handler) — exactly
+        // the bug that made --timeout look real while every fetch still died at 100 s.
+        var svc = ServiceFactory.Create(db, new HttpClientHandler(),
+            TimeSpan.FromSeconds(Math.Max(1, timeout)));
+        record = await svc!.FetchSequenceAsync(id,
             new FetchOptions { Start = regionStart, Stop = regionStop });
     }
     catch (NotSupportedException ex)
@@ -889,7 +892,14 @@ rootCmd.Subcommands.Add(sdCmd);
 // online blast: BLAST searches a database; seq-align confirms a specific pair offline.
 var saCmd = new Command("seq-align", "Optimal local alignment of two sequences (Smith-Waterman; BLOSUM62 for proteins, +5/-4 for DNA)");
 var saFileAArg = new Argument<string>("file-a") { Description = "First FASTA/FASTQ file" };
-var saFileBArg = new Argument<string?>("file-b") { Description = "Second FASTA/FASTQ file (optional positional; omit for self-alignment)" };
+// ZeroOrOne is explicit: without it the default arity for a reference-typed argument is
+// ExactlyOne, which made "seq-align A -b B" fail with "required argument 'file-b' missing"
+// even though the option form supplied the value.
+var saFileBArg = new Argument<string?>("file-b")
+{
+    Description = "Second FASTA/FASTQ file (optional positional; omit for self-alignment)",
+    Arity = ArgumentArity.ZeroOrOne,
+};
 var saFileBOpt = new Option<string?>("--file-b", "-b") { Description = "Second file (same as the positional file-b; pick one form)" };
 var saMatrixOpt = new Option<string>("--matrix", "-m") { DefaultValueFactory = _ => "auto", Description = "Scoring matrix: auto | blosum62 | dna" };
 var saGapOpenOpt = new Option<int>("--gap-open") { DefaultValueFactory = _ => 0, Description = "Gap open penalty (0 = matrix default: blosum62 11, dna 5)" };

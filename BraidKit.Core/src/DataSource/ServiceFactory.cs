@@ -22,12 +22,13 @@ public static class ServiceFactory
     /// (e.g. MCP's singleton pool) — it stacks <see cref="NcbiHttpHandler"/> onto YOUR handler so
     /// the NCBI service reuses your connection pool / SocketsHttpHandler config.
     /// </summary>
-    public static ISequenceService? Create(string db, HttpClient http) => db.ToLowerInvariant() switch
+    public static ISequenceService? Create(string db, HttpClient http, TimeSpan? timeout = null) => db.ToLowerInvariant() switch
     {
         // NCBI gets its own client with the retry/api-key handler; the caller's `http` is ignored
         // for NCBI only (handlers cannot be retrofitted onto an existing HttpClient). Non-NCBI
-        // services continue to share the caller's client.
-        "ncbi" => new NcbiService(new HttpClient(new NcbiHttpHandler())),
+        // services continue to share the caller's client. `timeout` applies to the freshly
+        // constructed NCBI client — the caller's client keeps its own Timeout elsewhere.
+        "ncbi" => new NcbiService(MakeClient(new NcbiHttpHandler(), timeout)),
         "ensembl" => new EnsemblService(http),
         "uniprot" => new UniProtService(http),
         "cbioportal" => new CBioPortalService(http),
@@ -39,14 +40,17 @@ public static class ServiceFactory
     /// caller owns the handler's lifecycle. NCBI services stack <see cref="NcbiHttpHandler"/> on
     /// top of <paramref name="handler"/>; other databases wrap it directly. Use this overload
     /// when you already manage a handler (MCP's singleton pool, test stubs) so the NCBI service
-    /// reuses your connection pool rather than spinning up its own.
+    /// reuses your connection pool rather than spinning up its own. <paramref name="timeout"/>
+    /// is applied to the constructed client — without it every fresh <see cref="HttpClient"/>
+    /// silently reverts to the default 100 s, which is exactly how a caller-supplied
+    /// <c>--timeout</c> can end up ignored.
     /// </summary>
-    public static ISequenceService? Create(string db, HttpMessageHandler handler)
+    public static ISequenceService? Create(string db, HttpMessageHandler handler, TimeSpan? timeout = null)
     {
         var dbNorm = db.ToLowerInvariant();
         var http = dbNorm == "ncbi"
-            ? new HttpClient(new NcbiHttpHandler(Environment.GetEnvironmentVariable("NCBI_API_KEY") ?? "", handler))
-            : new HttpClient(handler, disposeHandler: false);
+            ? MakeClient(new NcbiHttpHandler(Environment.GetEnvironmentVariable("NCBI_API_KEY") ?? "", handler), timeout)
+            : MakeClient(handler, timeout);
         return dbNorm switch
         {
             "ncbi" => new NcbiService(http),
@@ -55,6 +59,13 @@ public static class ServiceFactory
             "cbioportal" => new CBioPortalService(http),
             _ => null,
         };
+    }
+
+    private static HttpClient MakeClient(HttpMessageHandler handler, TimeSpan? timeout)
+    {
+        var client = new HttpClient(handler);
+        if (timeout is not null) client.Timeout = timeout.Value;
+        return client;
     }
 
     /// <summary>
