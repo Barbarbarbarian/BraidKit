@@ -378,14 +378,81 @@ public class EnsemblServiceTests
     }
 
     [Fact]
-    public async Task Ensembl_Search_PossibleTotal_OverridesPageCount()
+    public async Task Ensembl_Search_SymbolLookup_ReturnsSingleRecord()
     {
-        // "possible_total" carries the true hit count; without it TotalCount fell back to page size.
-        var http = new HttpClient(new StubHandler(_ => (HttpStatusCode.OK,
-            """{"hits":[{"id":"ENSG1","name":"n"}],"possible_total":1234}""")));
+        // SearchAsync maps (species, symbol) → GET /lookup/symbol/:species/:symbol.
+        // A hit is a single Ensembl gene record (the old /api/search free-text endpoint 404s —
+        // it never existed on rest.ensembl.org).
+        var http = new HttpClient(new StubHandler(url =>
+        {
+            var body = url.ToString().Contains("/lookup/symbol/homo_sapiens/BRCA1")
+                ? """{"id":"ENSG00000012048","display_name":"BRCA1","description":"BRCA1 DNA repair associated","length":7098}"""
+                : """{"error":"not found"}""";
+            return (HttpStatusCode.OK, body);
+        }));
         var svc = new EnsemblService(http);
-        var res = await svc.SearchAsync(new SeqSearchRequest { Query = "BRCA1", Database = "ensembl" });
-        Assert.Equal(1234, res.TotalCount);
+        var res = await svc.SearchAsync(new SeqSearchRequest
+        {
+            Query = "BRCA1", Database = "ensembl", Organism = "Homo sapiens",
+        });
+        Assert.Equal(1, res.TotalCount);
         Assert.Single(res.Records);
+        Assert.Equal("ENSG00000012048", res.Records[0].Accession);
+    }
+
+    [Fact]
+    public async Task Ensembl_Search_InlineBinomial_ExtractsSpecies()
+    {
+        // A Latin binomial in the query doubles as the species; the rest is the symbol.
+        Uri? requestedUrl = null;
+        var http = new HttpClient(new StubHandler(req =>
+        {
+            requestedUrl = req;
+            return (HttpStatusCode.OK, """{"id":"ENSFCAG00000021961","display_name":"TFRC","length":6974}""");
+        }));
+        var svc = new EnsemblService(http);
+        var res = await svc.SearchAsync(new SeqSearchRequest { Query = "Felis catus TFRC", Database = "ensembl" });
+        Assert.NotNull(requestedUrl);
+        Assert.Contains("/lookup/symbol/felis_catus/TFRC", requestedUrl!.ToString());
+        Assert.Equal(1, res.TotalCount);
+        Assert.Equal("Felis catus", res.Records[0].Organism);
+    }
+
+    [Fact]
+    public async Task Ensembl_Search_NoSpecies_ThrowsActionableError()
+    {
+        // Without a species (no --organism, no inline binomial) the lookup cannot run — the
+        // error must tell the user what to do, not surface a 404 stack trace.
+        var svc = new EnsemblService(MakeClient("{}"));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => svc.SearchAsync(new SeqSearchRequest { Query = "BRCA1", Database = "ensembl" }));
+        Assert.Contains("--organism", ex.Message);
+    }
+
+    [Fact]
+    public async Task Ensembl_Search_UnknownSymbol_ReturnsEmptyResult()
+    {
+        // A 404 from the lookup endpoint is a normal empty result, not an exception.
+        var http = new HttpClient(new StubHandler(_ => (HttpStatusCode.NotFound, """{"error":"not found"}""")));
+        var svc = new EnsemblService(http);
+        var res = await svc.SearchAsync(new SeqSearchRequest
+        {
+            Query = "NOSUCHGENE", Database = "ensembl", Organism = "Homo sapiens",
+        });
+        Assert.Equal(0, res.TotalCount);
+        Assert.Empty(res.Records);
+    }
+
+    [Fact]
+    public async Task Ensembl_Search_MultiWordWithoutBinomial_ThrowsActionableError()
+    {
+        // Free text ("genome assembly") is not a symbol — error must say what Ensembl CAN do.
+        var svc = new EnsemblService(MakeClient("{}"));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => svc.SearchAsync(new SeqSearchRequest
+            {
+                Query = "whole genome", Database = "ensembl", Organism = "Homo sapiens",
+            }));
+        Assert.Contains("gene symbol", ex.Message);
     }
 }

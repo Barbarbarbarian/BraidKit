@@ -216,7 +216,7 @@ public sealed class CBioPortalService : ISequenceService
         }
     }
 
-    public Task<SeqRecord?> FetchSequenceAsync(string id)
+    public Task<SeqRecord?> FetchSequenceAsync(string id, FetchOptions? options = null)
     {
         // Not implemented for cBioPortal — mutations don't have stable single accessions
         return Task.FromResult<SeqRecord?>(null);

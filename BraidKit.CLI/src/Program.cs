@@ -1,6 +1,7 @@
 ﻿using System.CommandLine;
 using System.Text;
 using BraidKit.Core.Analysis;
+using BraidKit.Core.Core;
 using BraidKit.Core.DataSource;
 using BraidKit.Core.IO;
 
@@ -32,13 +33,32 @@ searchCmd.SetAction(async (parseResult, token) =>
         return;
     }
 
-    var result = await service.SearchAsync(new SeqSearchRequest
+    SeqSearchResult result;
+    try
     {
-        Query = query,
-        Database = db,
-        MaxResults = max,
-        Organism = org,
-    });
+        result = await service.SearchAsync(new SeqSearchRequest
+        {
+            Query = query,
+            Database = db,
+            MaxResults = max,
+            Organism = org,
+        });
+    }
+    catch (HttpRequestException ex)
+    {
+        Console.Error.WriteLine(ErrorResult.FromNetworkException(ex));
+        return;
+    }
+    catch (TaskCanceledException ex)
+    {
+        Console.Error.WriteLine(ErrorResult.FromNetworkException(ex));
+        return;
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine(ErrorResult.FromException(ex));
+        return;
+    }
 
     if (result.Records.Count == 0)
     {
@@ -68,18 +88,44 @@ searchCmd.SetAction(async (parseResult, token) =>
 rootCmd.Subcommands.Add(searchCmd);
 
 // --- fetch-seq ---
-var fetchCmd = new Command("fetch-seq", "Download sequence by accession");
+var fetchCmd = new Command("fetch-seq", "Download sequence by accession (supports sub-region for large chromosomes)");
 var fetchDbArg = new Argument<string>("database") { Description = "Database: ncbi, ensembl, uniprot" };
 var fetchIdArg = new Argument<string>("id") { Description = "Accession ID (e.g. NM_001256799, P04637)" };
 var fetchDirArg = new Argument<string>("output-dir") { Description = "Directory to save FASTA file" };
+var fetchTimeoutOpt = new Option<int>("--timeout") { DefaultValueFactory = _ => 300, Description = "HTTP timeout in seconds (large chromosomes need more than the 100s default)" };
+var fetchRegionOpt = new Option<string?>("--region") { Description = "Sub-region to fetch, 1-based inclusive (e.g. 1-2000000). Strongly recommended for whole chromosomes" };
 fetchCmd.Arguments.Add(fetchDbArg);
 fetchCmd.Arguments.Add(fetchIdArg);
 fetchCmd.Arguments.Add(fetchDirArg);
+fetchCmd.Options.Add(fetchTimeoutOpt);
+fetchCmd.Options.Add(fetchRegionOpt);
 fetchCmd.SetAction(async (parseResult, token) =>
 {
     var db = parseResult.GetValue(fetchDbArg)!;
     var id = parseResult.GetValue(fetchIdArg)!;
     var dir = parseResult.GetValue(fetchDirArg)!;
+    var timeout = parseResult.GetValue(fetchTimeoutOpt);
+    var regionStr = parseResult.GetValue(fetchRegionOpt);
+
+    // Parse --region as start-stop (1-based inclusive). Reject garbage early with a
+    // targeted message instead of a cryptic downstream failure.
+    long? regionStart = null, regionStop = null;
+    if (!string.IsNullOrEmpty(regionStr))
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(regionStr, @"^(\d+)-(\d+)$");
+        if (!m.Success)
+        {
+            Console.Error.WriteLine($"Error: invalid --region \"{regionStr}\". Expected <start>-<stop>, e.g. --region 1-2000000 (1-based, inclusive).");
+            return;
+        }
+        regionStart = long.Parse(m.Groups[1].Value);
+        regionStop = long.Parse(m.Groups[2].Value);
+        if (regionStop < regionStart)
+        {
+            Console.Error.WriteLine($"Error: --region stop ({regionStop}) must be >= start ({regionStart}).");
+            return;
+        }
+    }
 
     var service = CreateService(db);
     if (service is null)
@@ -97,11 +143,19 @@ fetchCmd.SetAction(async (parseResult, token) =>
     SeqRecord? record;
     try
     {
-        record = await service.FetchSequenceAsync(id);
+        // Per-call HttpClient so --timeout is scoped to this fetch (CLI owns the lifecycle).
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(Math.Max(1, timeout)) };
+        record = await ServiceFactory.Create(db, http)!.FetchSequenceAsync(id,
+            new FetchOptions { Start = regionStart, Stop = regionStop });
+    }
+    catch (NotSupportedException ex)
+    {
+        Console.Error.WriteLine($"Error: {ex.Message}");
+        return;
     }
     catch (Exception ex)
     {
-        Console.Error.WriteLine($"Error: {ex.Message}");
+        Console.Error.WriteLine(ErrorResult.FromNetworkException(ex));
         return;
     }
 
@@ -132,8 +186,8 @@ rootCmd.Subcommands.Add(fetchCmd);
 // This is annotation lookup, not de-novo domain prediction — the Swiss-Prot/Pfam facts
 // come from UniProt; offline de-novo domain discovery would need profile HMMs.
 var anCmd = new Command("annot", "Fetch UniProt curated annotations (domains, motifs, chains, sites)");
-var anDbArg = new Argument<string>("database") { Description = "Database: uniprot" };
-var anIdArg = new Argument<string>("id") { Description = "Accession (e.g. P00766)" };
+var anDbArg = new Argument<string>("database") { Description = "Database: uniprot, ncbi (ncbi = resolve GenBank nucleotide to its UniProt protein first)" };
+var anIdArg = new Argument<string>("id") { Description = "Accession (e.g. P00766, or a GenBank nucleotide id like LC948067.1 with database=ncbi)" };
 anCmd.Arguments.Add(anDbArg);
 anCmd.Arguments.Add(anIdArg);
 anCmd.SetAction(async (parseResult, token) =>
@@ -141,21 +195,83 @@ anCmd.SetAction(async (parseResult, token) =>
     var db = parseResult.GetValue(anDbArg)!;
     var id = parseResult.GetValue(anIdArg)!;
 
-    if (db != "uniprot")
+    if (db != "uniprot" && db != "ncbi")
     {
-        Console.Error.WriteLine($"Unsupported database: {db}. annot currently supports: uniprot");
+        Console.Error.WriteLine($"Unsupported database: {db}. annot supports: uniprot, ncbi");
         return;
     }
 
     try
     {
         using var http = new HttpClient(new HttpClientHandler());
-        var annot = await new UniProtService(http).FetchAnnotationsAsync(id);
-        Console.WriteLine(AnnotAnalyzer.Analyze(annot.Record, annot.Features));
+        var uniprot = new UniProtService(http);
+
+        if (db == "ncbi")
+        {
+            // Bridge the workflow gap: user has a GenBank nucleotide record and wants curated
+            // UniProt annotations for its product. Resolve via GeneID xref (precise), falling
+            // back to gene-symbol search. Never silently guess: 0 hits → error, many → list.
+            var ncbi = new NcbiService(http);
+            var resolved = await AnnotResolver.ResolveAsync(ncbi, uniprot, id);
+
+            foreach (var note in resolved.Notes)
+                Console.Error.WriteLine($"(annot) {note}");
+
+            if (resolved.Candidates.Count == 0)
+            {
+                Console.Error.WriteLine($"Error: no UniProt protein found for nucleotide record {id}. " +
+                                        "The record may be non-coding, or its gene may lack a UniProt entry. " +
+                                        "Try 'annot uniprot <accession>' directly if you know the protein.");
+                return;
+            }
+
+            if (resolved.Candidates.Count > 1)
+            {
+                Console.Error.WriteLine($"Multiple UniProt proteins map to {id} — pick one:");
+                for (int i = 0; i < resolved.Candidates.Count; i++)
+                {
+                    var c = resolved.Candidates[i];
+                    var tag = c.Organism ?? c.Gene;
+                    Console.Error.WriteLine($"  {i + 1}. {c.Accession}  {c.Name ?? "?"}{(tag is not null ? $"  [{tag}]" : "")}");
+                }
+                Console.Error.WriteLine($"Then run: braidkit annot uniprot <accession>");
+
+                // Guard against the gene-name-fallback trap: gene symbols are reused across
+                // unrelated viruses/genomes ("VP2" exists in parvo-, circo- and cressdnavicotic
+                // viruses). If NO candidate's organism shares a distinctive word with the GenBank
+                // record's organism, the matches are probably namesakes, not homologues.
+                var genericWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                    { "virus", "isolate", "strain", "human", "complex", "protein" };
+                if (resolved.SourceOrganism is { } src)
+                {
+                    var distinctive = src.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                        .Where(w => w.Length > 3 && !genericWords.Contains(w))
+                        .ToList();
+                    if (distinctive.Count > 0 && resolved.Candidates.All(c => c.Organism is null
+                            || !distinctive.Any(w => c.Organism.Contains(w, StringComparison.OrdinalIgnoreCase))))
+                    {
+                        Console.Error.WriteLine($"Warning: none of these candidates is from \"{src}\". " +
+                            "Gene names are reused across unrelated organisms — the target protein may be " +
+                            "named differently in UniProt (e.g. parvovirus VP2 is annotated inside the VP1 entry). " +
+                            $"Try: braidkit search-seq uniprot \"{src}\"");
+                    }
+                }
+                return;
+            }
+
+            var winner = resolved.Candidates[0];
+            Console.WriteLine($"# Source: GenBank nucleotide {id} → UniProt {winner.Accession}");
+            var annot = await uniprot.FetchAnnotationsAsync(winner.Accession);
+            Console.WriteLine(AnnotAnalyzer.Analyze(annot.Record, annot.Features));
+            return;
+        }
+
+        var directAnnot = await uniprot.FetchAnnotationsAsync(id);
+        Console.WriteLine(AnnotAnalyzer.Analyze(directAnnot.Record, directAnnot.Features));
     }
     catch (Exception ex)
     {
-        Console.Error.WriteLine($"Error: {ex.Message}");
+        Console.Error.WriteLine(ErrorResult.FromNetworkException(ex));
     }
 });
 rootCmd.Subcommands.Add(anCmd);
@@ -773,12 +889,14 @@ rootCmd.Subcommands.Add(sdCmd);
 // online blast: BLAST searches a database; seq-align confirms a specific pair offline.
 var saCmd = new Command("seq-align", "Optimal local alignment of two sequences (Smith-Waterman; BLOSUM62 for proteins, +5/-4 for DNA)");
 var saFileAArg = new Argument<string>("file-a") { Description = "First FASTA/FASTQ file" };
-var saFileBOpt = new Option<string?>("--file-b", "-b") { Description = "Second file (omit for self-alignment)" };
+var saFileBArg = new Argument<string?>("file-b") { Description = "Second FASTA/FASTQ file (optional positional; omit for self-alignment)" };
+var saFileBOpt = new Option<string?>("--file-b", "-b") { Description = "Second file (same as the positional file-b; pick one form)" };
 var saMatrixOpt = new Option<string>("--matrix", "-m") { DefaultValueFactory = _ => "auto", Description = "Scoring matrix: auto | blosum62 | dna" };
 var saGapOpenOpt = new Option<int>("--gap-open") { DefaultValueFactory = _ => 0, Description = "Gap open penalty (0 = matrix default: blosum62 11, dna 5)" };
 var saGapExtendOpt = new Option<int>("--gap-extend") { DefaultValueFactory = _ => 0, Description = "Gap extend penalty (0 = matrix default: blosum62 1, dna 2)" };
 var saMaxHspOpt = new Option<int>("--max-hsp") { DefaultValueFactory = _ => 1, Description = "Top-N non-overlapping local alignments (Waterman-Eggert; >1 = domain-architecture comparison)" };
 saCmd.Arguments.Add(saFileAArg);
+saCmd.Arguments.Add(saFileBArg);
 saCmd.Options.Add(saFileBOpt);
 saCmd.Options.Add(saMatrixOpt);
 saCmd.Options.Add(saGapOpenOpt);
@@ -789,7 +907,7 @@ saCmd.Options.Add(regionEndOpt);
 saCmd.SetAction(parseResult =>
 {
     var fileA = parseResult.GetValue(saFileAArg)!;
-    var fileB = parseResult.GetValue(saFileBOpt);
+    var fileB = parseResult.GetValue(saFileBArg) ?? parseResult.GetValue(saFileBOpt);
     var matrix = parseResult.GetValue(saMatrixOpt);
     var gapOpen = parseResult.GetValue(saGapOpenOpt);
     var gapExtend = parseResult.GetValue(saGapExtendOpt);

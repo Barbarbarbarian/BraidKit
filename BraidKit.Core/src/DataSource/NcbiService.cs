@@ -24,8 +24,24 @@ public sealed class NcbiService : ISequenceService
     {
         var db = ResolveDb(request.Query);
         var term = request.Query;
-        if (!string.IsNullOrEmpty(request.Organism))
-            term += $" AND {request.Organism}[Organism]";
+        var appliedOrganism = request.Organism;
+
+        // Auto-detect an inline Latin binomial ("Felis catus whole genome") and turn it into an
+        // organism filter when the caller didn't pass one explicitly. Without this, NCBI ORs the
+        // whole phrase and the results drown in off-species noise (82k hits led by E. coli for a
+        // cat-genome query). The binomial is removed from the keyword part: filtering AND
+        // keywording the same words just narrows nothing.
+        var autoFilterApplied = false;
+        if (string.IsNullOrEmpty(request.Organism)
+            && OrganismFilter.TryExtract(request.Query, out var binomial, out var remainder))
+        {
+            appliedOrganism = binomial;
+            term = remainder.Length > 0 ? remainder : binomial;
+            autoFilterApplied = true;
+        }
+
+        if (!string.IsNullOrEmpty(appliedOrganism))
+            term += $" AND {appliedOrganism}[Organism]";
 
         var queryParams = new Dictionary<string, string>
         {
@@ -53,28 +69,38 @@ public sealed class NcbiService : ISequenceService
         var totalCount = response.ESearchResult.Count;
         var summaries = await FetchSummariesAsync(db, ids);
 
+        var warnings = DetectSpeciesMismatches(appliedOrganism, summaries);
+        if (autoFilterApplied)
+            warnings = [.. warnings, $"Auto-applied organism filter: {appliedOrganism} (detected in query). Pass --organism explicitly to override."];
+
         return new SeqSearchResult
         {
             TotalCount = totalCount,
             Records = summaries,
             Query = request.Query,
             Database = DatabaseName,
-            Warnings = DetectSpeciesMismatches(request.Organism, summaries),
+            Warnings = warnings,
         };
     }
 
-    public async Task<SeqRecord?> FetchSequenceAsync(string id)
+    public async Task<SeqRecord?> FetchSequenceAsync(string id, FetchOptions? options = null)
     {
         var db = InferDbFromId(id);
-        var seq = await FetchFastaAsync(db, id);
+        var seq = await FetchFastaAsync(db, id, options);
         if (seq is null) return null;
 
         var summary = await FetchSummariesAsync(db, [id]);
         var meta = summary.Count > 0 ? summary[0] : null;
 
+        // A fetched sub-region is reflected in the accession so the saved FASTA and any
+        // downstream output record where the sequence actually came from.
+        var accession = options is { HasRegion: true }
+            ? $"{id}:{options.Start ?? 1}-{options.Stop?.ToString() ?? "end"}"
+            : id;
+
         return new SeqRecord
         {
-            Accession = id,
+            Accession = accession,
             Name = meta?.Name,
             Description = meta?.Description,
             Organism = meta?.Organism,
@@ -250,7 +276,24 @@ public sealed class NcbiService : ISequenceService
         return warning is null ? [] : [$"Warning: {warning}"];
     }
 
-    private async Task<string?> FetchFastaAsync(string db, string id)
+    /// <summary>
+    /// Fetch the full GenBank flatfile (rettype=gb) for a nucleotide accession. Used by the
+    /// annot pipeline to extract gene/organism/GeneID features for UniProt cross-referencing.
+    /// </summary>
+    public async Task<string> FetchGenBankTextAsync(string id)
+    {
+        var queryParams = new Dictionary<string, string>
+        {
+            ["db"] = "nucleotide",
+            ["id"] = id,
+            ["rettype"] = "gb",
+            ["retmode"] = "text",
+        };
+        var url = UrlBuilder.Build(EFetchUrl, queryParams);
+        return await _http.GetStringAsync(url);
+    }
+
+    private async Task<string?> FetchFastaAsync(string db, string id, FetchOptions? options = null)
     {
         var queryParams = new Dictionary<string, string>
         {
@@ -259,6 +302,16 @@ public sealed class NcbiService : ISequenceService
             ["rettype"] = "fasta",
             ["retmode"] = "text",
         };
+
+        // Sub-region fetch via efetch's native seq_start/seq_stop (1-based inclusive).
+        // This is what makes 100+ Mb chromosomes feasible: fetch a slice instead of the
+        // whole record (which takes minutes and gigabytes, or times out entirely).
+        if (options is { HasRegion: true })
+        {
+            queryParams["seq_start"] = (options.Start ?? 1).ToString();
+            if (options.Stop is not null)
+                queryParams["seq_stop"] = options.Stop.Value.ToString();
+        }
 
         var url = UrlBuilder.Build(EFetchUrl, queryParams);
         var text = await _http.GetStringAsync(url);

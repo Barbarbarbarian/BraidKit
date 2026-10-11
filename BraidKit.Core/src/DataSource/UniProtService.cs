@@ -81,8 +81,12 @@ public sealed class UniProtService : ISequenceService
         };
     }
 
-    public async Task<SeqRecord?> FetchSequenceAsync(string id)
+    public async Task<SeqRecord?> FetchSequenceAsync(string id, FetchOptions? options = null)
     {
+        if (options is { HasRegion: true })
+            throw new NotSupportedException(
+                "UniProt fetches do not support --region. Full record only.");
+
         var url = $"{RestBase}/uniprotkb/{Uri.EscapeDataString(id)}?format=json&fields=accession,protein_name,gene_names,organism_name,length,sequence";
         var json = await _http.GetStringAsync(url);
 
