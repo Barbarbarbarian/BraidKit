@@ -20,7 +20,7 @@ read_when:
 > **CLI 工具路径：** 本 Skill 目录下的 `bin/BraidKit`。
 > 所有 `braidkit` 命令均通过 `bin/BraidKit` 执行。
 >
-> **分析引擎：** 本地运行，不依赖网络（除 `search-seq` 和 `fetch-seq` 数据检索命令外）。
+> **分析引擎：** 本地运行，不依赖网络（联网命令仅限数据检索类：`search-seq` / `fetch-seq` / `annot` / `blast-*` / `clinvar-*`）。
 > **MCP Server：** `bin/BraidKit-MCP` 可作为 AI Agent 的 tool-use 接口。
 >
 > **输入格式：** FASTA（`.fa`, `.fasta`, `.fna`, `.faa`）、FASTQ（`.fq`, `.fastq`）、GenBank（`.gb`, `.gbk`）。
@@ -53,14 +53,15 @@ bin/BraidKit ncd  seq1.fasta seq2.fasta seq3.fasta
 
 | 类别 | 命令 | 功能 |
 |------|------|------|
-| **组成** | `kmer`, `gc-profile`, `complement`, `fingerprint` | 碱基频率、GC、反向互补、哈希指纹 |
+| **组成** | `kmer`, `gc-profile`, `complement`, `fingerprint`, `entropy`, `perm-entropy` | 碱基频率、GC、反向互补、哈希指纹、香农熵、排列熵 |
 | **翻译** | `translate`, `orf`, `codon-usage` | DNA→蛋白质、阅读框、密码子偏倚 |
 | **变异** | `validate-mutation`, `seq-diff`, `locate`, `search`, `clinvar-search`, `clinvar-fetch` | 突变验证、差异(indel容忍)、坐标映射、模式搜索、临床解读 |
-| **周期性** | `autocorr`, `spectral-entropy`, `wavelet` | 重复周期、频谱、多分辨率分析 |
-| **模式发现** | `pmi`, `bpe`, `lz`, `repeats`, `run-length` | 互信息、分词、字典分析、重复检测 |
+| **比对** | `seq-align` | Smith-Waterman 局部比对（`A B` 或 `A -b B`，BLOSUM62/DNA）|
+| **周期性** | `autocorr`, `spectral-entropy`, `wavelet`, `dot-plot` | 重复周期、频谱、多分辨率分析、点图 |
+| **模式发现** | `pmi`, `bpe`, `lz`, `repeats`, `repeat-array`, `run-length`, `position-grammar`, `morph-stem` | 互信息、分词、字典、串联重复、规律重复阵列、游程、位置语法、词干形态 |
 | **系统发育** | `ncd`, `phylogeny` | 压缩距离、UPGMA 树 |
 | **综合分析** | `report` | 一键报告（8 行/序列） |
-| **数据检索** | `search-seq`, `fetch-seq` | NCBI/Ensembl/UniProt/cBioPortal（按 ID/关键词查）|
+| **数据检索** | `search-seq`, `fetch-seq`, `annot` | NCBI/Ensembl/UniProt/cBioPortal 检索；annot 从 GenBank 自动定位 UniProt 注释 |
 | **BLAST** | `blast-submit`, `blast-status`, `blast-fetch` | NCBI BLAST 异步作业（按序列查相似）|
 
 各工具详细语法见 `ref/` 目录。

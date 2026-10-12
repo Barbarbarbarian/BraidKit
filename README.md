@@ -2,7 +2,7 @@
 
 **Everything is a sequence.** BraidKit 把通用序列分析算法（压缩距离、k-mer 组成、后缀数组、BPE 分词……）应用于生物序列——从 [BinToolkit](https://github.com/Barbarbarbarian/BinToolkit)（二进制逆向分析工具）共享核心算法库 [Sequentia](Sequentia/)，验证"DNA、二进制、语言本质都是符号序列"这一统一视角。
 
-CLI + MCP Server 双接口，183 单元测试，.NET 10 AOT 原生编译，零外部依赖。
+CLI + MCP Server 双接口，266 单元测试，.NET 10 AOT 原生编译，零外部依赖。
 
 ---
 

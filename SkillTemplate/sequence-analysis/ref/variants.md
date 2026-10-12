@@ -31,10 +31,10 @@ bin/BraidKit validate-mutation transcript.fasta --gene BRAF --protein V600E --cd
 **默认锚点对齐路径**（indel 容忍）：用 rolling-hash 找精确匹配锚点 → LIS 串链 → 间隙分类为 Match/Replace/Insert/Delete。正确处理插入/缺失——序列中部一个 indel 不会让后半段逐位置比较全部错移。
 
 ```bash
-bin/BraidKit seq-diff file-a.fasta [-b file-b.fasta] [options]
+bin/BraidKit seq-diff file-a.fasta [file-b.fasta] [options]
 ```
 
-- `--file-b` / `-b`：第二条序列（省略则自比较）
+- 第二条序列：位置参数 `file-b` 或 `--file-b` / `-b`（两种写法等价；省略则自比较）
 - `--translate` / `-t`：在蛋白级别比较（先翻译后比对）
 - `--min-anchor`：锚点最小长度，默认 16（仅默认路径）。越小越敏感越慢
 - `--simple`：回退到**逐位置比较**（不容忍 indel）。仅适合等长序列、只有替换的场景；indel 后全部错位

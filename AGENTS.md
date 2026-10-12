@@ -4,7 +4,7 @@
 
 ```bash
 dotnet build                         # 全量
-dotnet test                          # 259 xunit 测试
+dotnet test                          # 266 xunit 测试
 dotnet publish BraidKit.CLI -c Release -o dist  # AOT 原生单文件
 ```
 
@@ -37,6 +37,7 @@ Sequentia 已是 BraidKit 仓库内的实际文件（不再是符号链接）。
 - **注入 `NCBI_API_KEY`**：从环境变量读（和 `BRAIDKIT_BLAST_EMAIL` 模式一致）。仅当 host 是 `eutils.ncbi.nlm.nih.gov` 时，在请求 URL 追加 `api_key=...` 参数。NCBI 用 query param 不是 header。提升限流从 3 req/s 到 10 req/s。
 - **指数退避重试**：对 429（限流）和 5xx（服务器错误）重试，最多 3 次，初始延迟 1s，倍数 2（1s→2s→4s）。4xx（除 429）不重试。参考 gget 的 `_retry_with_exponential_backoff`。
 - **装配方式**：`ServiceFactory.Create(db, handler)` / `CreateClinVarService(handler)` 的 handler 重载会为 NCBI 服务（NcbiService + ClinVarService）自动叠加 `NcbiHttpHandler`，其他服务直接用传入的 handler。CLI/MCP 调用方改用 handler 重载（传 `HttpClientHandler`/`SocketsHttpHandler`）。旧的 `Create(db, HttpClient)` 重载保留向后兼容，但 NCBI 分支会用自己的 client+handler（HttpClient 不支持运行时改 handler）。
+- **⚠️ timeout 必须经 `Create` 的 `timeout` 参数传入**（两个重载都支持，2026-06 第二轮实测教训）：NCBI 分支总是自建 client，调用方在自己 client 上设的 `Timeout` 对 NCBI 请求**无效**——曾导致 CLI `--timeout 900` 完全不生效（固定 100s 死）。存在但无效的参数比没有更危险。
 - **遵守 CBioPortal Timeout 事件确立的"不改共享 HttpClient 状态"原则**——用 `DelegatingHandler` 而非改 Timeout 等属性。
 
 **软校验 Warnings**（非阻塞，用户决定是否信任结果）：
@@ -139,7 +140,7 @@ ClinVar 返回变异的**临床解读**（致病性/评审状态/关联疾病/�
 
 **429 限流处理**：抛 `InvalidOperationException` 带明确提示（3 req/s 无 API key，建议设 NCBI API key 提升到 10 req/s）。CLI/MCP 的 try/catch 会把这个异常转成用户可读消息。
 
-**测试**（`ClinVarServiceTests`，**mock HTTP 集成测试**——BraidKit 第一个）：内嵌 `MockHttpHandler` 按 esearch/esummary URL 分流响应，喂 TP53 R175H 真实样本。这是刻意打破"纯结构测试"约定的例外——ClinVar 99% 的价值在 JSON 嵌套解析正确性上，纯结构覆盖不到。其他数据源（NcbiService/EnsemblService）仍未测试。
+**测试**（`ClinVarServiceTests`，**mock HTTP 集成测试**——BraidKit 第一个）：内嵌 `MockHttpHandler` 按 esearch/esummary URL 分流响应，喂 TP53 R175H 真实样本。这是刻意打破"纯结构测试"约定的例外——ClinVar 99% 的价值在 JSON 嵌套解析正确性上，纯结构覆盖不到。EnsemblService 现也有 mock 测试（symbol lookup 语义变更时引入）；NcbiService 主链路仍未测试。
 
 
 ## NCD 与系统发育
@@ -210,7 +211,7 @@ CLI/MCP 参数：`--simple`（回退）、`--min-anchor`（默认 16，越小越
 ## 测试
 
 - xunit，单项目 `BraidKit.Tests/`
-- 259 测试，全部 fast（无真实网络依赖；ClinVar 用 mock HTTP，其余纯结构）
+- 266 测试，全部 fast（无真实网络依赖；ClinVar/Ensembl/AnnotResolver 用 mock HTTP，其余纯结构）
 - 覆盖所有分析器 + 数据源 + IO + Sequentia 算法
 
 ## Gitignore 注意事项

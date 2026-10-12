@@ -856,12 +856,18 @@ rootCmd.Subcommands.Add(msCmd);
 // collapses once an indel shifts everything downstream.
 var sdCmd = new Command("seq-diff", "Compare two sequences (default: anchor-based indel-tolerant diff)");
 var sdFileAArg = new Argument<string>("file-a") { Description = "First FASTA/FASTQ file" };
-var sdFileBOpt = new Option<string?>("--file-b", "-b") { Description = "Second file (omit for self-comparison)" };
+var sdFileBArg = new Argument<string?>("file-b")
+{
+    Description = "Second FASTA/FASTQ file (optional positional; omit for self-comparison)",
+    Arity = ArgumentArity.ZeroOrOne,
+};
+var sdFileBOpt = new Option<string?>("--file-b", "-b") { Description = "Second file (same as the positional file-b; pick one form)" };
 var sdCtxOpt = new Option<int>("--context", "-c") { DefaultValueFactory = _ => 10, Description = "Context bases around differences (simple mode only)" };
 var sdTransOpt = new Option<bool>("--translate", "-t") { DefaultValueFactory = _ => false, Description = "Compare translated protein sequences" };
 var sdSimpleOpt = new Option<bool>("--simple") { DefaultValueFactory = _ => false, Description = "Use positional comparison (no indel tolerance)" };
 var sdMinAnchorOpt = new Option<int>("--min-anchor") { DefaultValueFactory = _ => 16, Description = "Min anchor length for anchor diff (default mode). Lower = more sensitive, slower" };
 sdCmd.Arguments.Add(sdFileAArg);
+sdCmd.Arguments.Add(sdFileBArg);
 sdCmd.Options.Add(sdFileBOpt);
 sdCmd.Options.Add(sdCtxOpt);
 sdCmd.Options.Add(sdTransOpt);
@@ -873,7 +879,7 @@ sdCmd.Options.Add(cdsOpt);
 sdCmd.SetAction(parseResult =>
 {
     var fileA = parseResult.GetValue(sdFileAArg)!;
-    var fileB = parseResult.GetValue(sdFileBOpt);
+    var fileB = parseResult.GetValue(sdFileBArg) ?? parseResult.GetValue(sdFileBOpt);
     var ctx = parseResult.GetValue(sdCtxOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
