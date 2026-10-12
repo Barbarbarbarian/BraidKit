@@ -2,7 +2,15 @@
 
 **Everything is a sequence.** BraidKit 把通用序列分析算法（压缩距离、k-mer 组成、后缀数组、BPE 分词……）应用于生物序列——从 [BinToolkit](https://github.com/Barbarbarbarian/BinToolkit)（二进制逆向分析工具）共享核心算法库 [Sequentia](Sequentia/)，验证"DNA、二进制、语言本质都是符号序列"这一统一视角。
 
-CLI + MCP Server 双接口，266 单元测试，.NET 10 AOT 原生编译，零外部依赖。
+**BraidKit 以 AI Agent 为首要用户开发。** 生物数据基础设施大多为人类浏览器设计，Agent 直接调用时结果不可靠（同一查询多次执行结果漂移）。BraidKit 把"Agent 会碰到的每个摩擦点"做成确定性工具：
+
+- **检索与分析是固定命令，不是让模型即兴发挥**——`search-seq`/`fetch-seq`/`blast-*` 内部处理端点选择、参数编码、限流重试，Agent 只表达意图
+- **可恢复的异步作业**——BLAST 提交返回 RID，Agent 提交后去干别的，跨进程/跨会话再回来取结果
+- **引导式错误**——出错时告知下一步动作（"先 `blast-status` 再 `fetch`"、"用 `--organism` 收窄物种"），Agent 能自纠而非等人类介入
+- **能力边界写进文档**——[`SkillTemplate/sequence-analysis/ref/methodology.md`](SkillTemplate/sequence-analysis/ref/methodology.md) 记录实测确认的边界与陷阱（如 NCD 在跨域深度饱和、ClinVar 不收保护性变异），Agent 不会在超范围的问题上白费力气
+- **活的经验库**——Agent 完成真实分析后把新经验按格式沉淀回文档，工具越用越可靠
+
+人类研究者通过 CLI 使用同一套引擎与全部命令；Agent 通过 MCP Server 调用相同能力——两者没有功能差。266 单元测试，.NET 10 AOT 原生编译，零外部依赖。
 
 ---
 

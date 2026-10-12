@@ -1,5 +1,7 @@
 # BraidKit — AGENTS.md
 
+> **项目定位**：以 AI Agent 为首要用户开发的序列分析工具箱。改数据源/CLI/MCP 层时以此为设计准绳：错误信息要能引导 Agent 下一步（不抛裸堆栈）、异步作业要可恢复（RID 是调用方状态）、能力边界要写进 `SkillTemplate/sequence-analysis/ref/methodology.md`。
+
 ## Build & Test
 
 ```bash

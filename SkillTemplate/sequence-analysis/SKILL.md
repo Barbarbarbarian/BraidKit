@@ -17,6 +17,8 @@ read_when:
 
 # Sequence Analysis
 
+> **BraidKit 以 AI Agent 为首要用户开发**——你就是它的目标调用者：异步作业（BLAST RID）让你提交后去干别的，引导式错误告诉你下一步，能力边界文档防止你在超范围问题上白费力气。
+>
 > **CLI 工具路径：** 本 Skill 目录下的 `bin/BraidKit`。
 > 所有 `braidkit` 命令均通过 `bin/BraidKit` 执行。
 >
