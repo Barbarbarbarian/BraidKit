@@ -105,7 +105,7 @@ public static class EntropyAnalyzer
                 var filled = Math.Clamp((int)(normPct / 100.0 * barLen), 0, barLen);
                 sb.AppendLine($"  [{new string('█', filled)}{new string('░', barLen - filled)}] {normPct:F0}%");
 
-                var effectiveWin = windowSize > 0 ? windowSize : AutoWindowSize(signal.Length);
+                var effectiveWin = windowSize > 0 ? windowSize : Windowing.AutoWindowSize(signal.Length);
                 var effectiveStep = step > 0 ? step : Math.Max(1, effectiveWin / 4);
 
                 sb.AppendLine();
@@ -161,8 +161,6 @@ public static class EntropyAnalyzer
 
     private static void WriteAmbiguousWarning(StringBuilder sb, double pct)
         => sb.AppendLine($"⚠ Ambiguous fraction exceeds {AmbiguousWarnPct:F0}% ({pct:F1}%) — overall entropy may reflect gaps/unknowns more than base composition");
-
-    private static int AutoWindowSize(int seqLen) => Windowing.AutoWindowSize(seqLen);
 
     // ≤40 windows: one row per window; longer profiles are aggregated by WriteSegmentProfile.
     private static void WriteFullProfile(StringBuilder sb, (long offset, double entropy)[] results, double hMax, SequenceRecord record)

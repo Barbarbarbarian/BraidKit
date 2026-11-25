@@ -38,7 +38,7 @@ public static class GcProfileAnalyzer
                 sb.AppendLine($"  N bases:     {record.Length - n} ({(record.Length > 0 ? (double)(record.Length - n) / record.Length * 100 : 0):F2}%)");
                 sb.AppendLine();
 
-                var effectiveWin = windowSize > 0 ? windowSize : AutoWindowSize(record.Length);
+                var effectiveWin = windowSize > 0 ? windowSize : Windowing.AutoWindowSize(record.Length);
                 var effectiveStep = step > 0 ? step : Math.Max(1, effectiveWin / 4);
 
                 sb.AppendLine($"--- Sliding Window GC Profile (window={effectiveWin}, step={effectiveStep}) ---");
@@ -79,8 +79,6 @@ public static class GcProfileAnalyzer
             return ErrorResult.FromException(ex);
         }
     }
-
-    private static int AutoWindowSize(int seqLen) => Windowing.AutoWindowSize(seqLen);
 
     private static void WriteFullProfile(StringBuilder sb, (int pos, double gcPct)[] windows)
     {
