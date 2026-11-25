@@ -328,10 +328,12 @@ var entropyFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ f
 var entropyWinOpt = new Option<int>("--window", "-w") { DefaultValueFactory = _ => 0, Description = "Window size (0 = auto-scale)" };
 var entropyStepOpt = new Option<int>("--step", "-s") { DefaultValueFactory = _ => 0, Description = "Step size (0 = auto)" };
 var entropyEncOpt = new Option<string>("--encoding", "-e") { DefaultValueFactory = _ => "raw", Description = "Encoding: raw, gc" };
+var entropyIncludeAmbiguousOpt = new Option<bool>("--include-ambiguous") { DefaultValueFactory = _ => false, Description = "Include ambiguous codes (N/IUPAC/gap) in overall entropy (default: excluded; sliding window always keeps them)" };
 entropyCmd.Arguments.Add(entropyFileArg);
 entropyCmd.Options.Add(entropyWinOpt);
 entropyCmd.Options.Add(entropyStepOpt);
 entropyCmd.Options.Add(entropyEncOpt);
+entropyCmd.Options.Add(entropyIncludeAmbiguousOpt);
 entropyCmd.Options.Add(regionStartOpt);
 entropyCmd.Options.Add(regionEndOpt);
 entropyCmd.Options.Add(cdsOpt);
@@ -341,10 +343,11 @@ entropyCmd.SetAction(parseResult =>
     var win = parseResult.GetValue(entropyWinOpt);
     var step = parseResult.GetValue(entropyStepOpt);
     var enc = parseResult.GetValue(entropyEncOpt)!;
+    var incAmbig = parseResult.GetValue(entropyIncludeAmbiguousOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
     var cds = parseResult.GetValue(cdsOpt);
-    Console.WriteLine(EntropyAnalyzer.Analyze(file, win, step, enc, start, end, cds: cds));
+    Console.WriteLine(EntropyAnalyzer.Analyze(file, win, step, enc, start, end, cds: cds, includeAmbiguous: incAmbig));
 });
 rootCmd.Subcommands.Add(entropyCmd);
 

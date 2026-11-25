@@ -140,7 +140,7 @@ internal class SequenceTools
         => McpOutput.Truncate(KmerAnalyzer.Analyze(filePath, maxN, start, end, cds: cds, translate: translate));
 
     [McpServerTool]
-    [Description("熵分析。归一化熵值、自适应分段、组成异常区域检测。")]
+    [Description("熵分析。归一化熵值、自适应分段、组成异常区域检测。整体熵默认排除歧义码（N/IUPAC/gap），占比 >5% 时警告；滑动窗口始终保留歧义码。")]
     public string Entropy(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("窗口大小（0=自动缩放）")] int windowSize = 0,
@@ -148,8 +148,9 @@ internal class SequenceTools
         [Description("编码方式: raw（原始值）, gc（GC bias）")] string encoding = "raw",
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
         [Description("区域结束（1-based，0=全序列）")] int end = 0,
-        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
-        => McpOutput.Truncate(EntropyAnalyzer.Analyze(filePath, windowSize, step, encoding, start, end, cds: cds));
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false,
+        [Description("整体熵是否包含歧义码（默认 false=排除；滑动窗口始终包含）")] bool includeAmbiguous = false)
+        => McpOutput.Truncate(EntropyAnalyzer.Analyze(filePath, windowSize, step, encoding, start, end, cds: cds, includeAmbiguous: includeAmbiguous));
 
     [McpServerTool]
     [Description("自相关与周期性检测。用于检测密码子周期(3bp)、核小体重复(~147bp)等。")]

@@ -8,7 +8,10 @@ namespace BraidKit.Core.Analysis;
 
 public static class EntropyAnalyzer
 {
-    public static string Analyze(string filePath, int windowSize = 0, int step = 0, string encoding = "raw", int start = 0, int end = 0, bool cds = false)
+    /// <summary>Ambiguous-code fraction above which the overall-entropy warning fires.</summary>
+    private const double AmbiguousWarnPct = 5.0;
+
+    public static string Analyze(string filePath, int windowSize = 0, int step = 0, string encoding = "raw", int start = 0, int end = 0, bool cds = false, bool includeAmbiguous = false)
     {
         var err = ErrorResult.ValidateFile(filePath);
         if (err is not null) return err;
@@ -26,14 +29,27 @@ public static class EntropyAnalyzer
 
                 ReadOnlySpan<byte> seq = record.Sequence;
 
-                double[] signal;
+                bool isNtLike = record.Type is SequenceType.DNA or SequenceType.RNA or SequenceType.Unknown;
+                int ambiguousCount = isNtLike ? NucleotideHelper.CountAmbiguous(seq) : 0;
+
+                double[] signal;         // sliding window input — always the full sequence
+                double[] overallSignal;  // overall entropy input — ambiguity-filtered unless opted in
                 int alphabetSize;
 
-                if (encoding == "gc" && record.Type == SequenceType.DNA)
+                bool useGc = encoding == "gc" && record.Type == SequenceType.DNA;
+
+                if (useGc)
                 {
                     sb.AppendLine("Encoding: GC bias (G/C=1, A/T=0)");
                     signal = record.ToNumeric(NumericEncoding.GCBias);
+                    overallSignal = signal;
                     alphabetSize = 2;
+                    if (ambiguousCount > 0)
+                    {
+                        WriteAmbiguousNotes(sb, ambiguousCount, seq.Length, "no effect on GC binary signal");
+                        var pct = ambiguousCount * 100.0 / seq.Length;
+                        if (pct > AmbiguousWarnPct) WriteAmbiguousWarning(sb, pct);
+                    }
                 }
                 else
                 {
@@ -48,9 +64,40 @@ public static class EntropyAnalyzer
                     };
                 }
 
+                if (!useGc && isNtLike && ambiguousCount > 0)
+                {
+                    double pct = ambiguousCount * 100.0 / seq.Length;
+                    if (includeAmbiguous)
+                    {
+                        overallSignal = signal;
+                        WriteAmbiguousNotes(sb, ambiguousCount, seq.Length,
+                            "included in overall entropy (--include-ambiguous)");
+                    }
+                    else
+                    {
+                        // Filter ambiguous codes for the overall statistic only; sliding window
+                        // keeps them so N-runs show up as low-entropy valleys at genomic positions.
+                        var clean = new byte[seq.Length - ambiguousCount];
+                        int w = 0;
+                        foreach (var b in seq)
+                        {
+                            if (!NucleotideHelper.IsAmbiguous(b)) clean[w++] = b;
+                        }
+                        overallSignal = NumericEncoder.Encode(clean, record.Type, NumericEncoding.RawNumeric);
+                        WriteAmbiguousNotes(sb, ambiguousCount, seq.Length,
+                            "excluded from overall entropy (sliding window keeps them)");
+                    }
+                    if (pct > AmbiguousWarnPct)
+                        WriteAmbiguousWarning(sb, pct);
+                }
+                else
+                {
+                    overallSignal = signal;
+                }
+
                 var hMax = alphabetSize > 1 ? Math.Log2(alphabetSize) : 1.0;
 
-                var overall = ComputeEntropy(signal);
+                var overall = ComputeEntropy(overallSignal);
                 var normPct = overall / hMax * 100;
 
                 sb.AppendLine();
@@ -59,7 +106,7 @@ public static class EntropyAnalyzer
                 sb.AppendLine($"  Normalized:       {normPct:F1}%  — {InterpretBio(normPct, record.Type)}");
 
                 const int barLen = 40;
-                var filled = (int)(normPct / 100.0 * barLen);
+                var filled = Math.Clamp((int)(normPct / 100.0 * barLen), 0, barLen);
                 sb.AppendLine($"  [{new string('█', filled)}{new string('░', barLen - filled)}] {normPct:F0}%");
 
                 var effectiveWin = windowSize > 0 ? windowSize : AutoWindowSize(signal.Length);
@@ -77,13 +124,9 @@ public static class EntropyAnalyzer
                 }
 
                 if (results.Length <= 40)
-                {
                     WriteFullProfile(sb, results, hMax, record);
-                }
                 else
-                {
                     WriteSegmentProfile(sb, results, hMax, signal.Length, record);
-                }
 
                 sb.AppendLine();
             }
@@ -114,8 +157,18 @@ public static class EntropyAnalyzer
         return entropy;
     }
 
+    private static void WriteAmbiguousNotes(StringBuilder sb, int count, int total, string effect)
+    {
+        var pct = count * 100.0 / total;
+        sb.AppendLine($"Ambiguous codes: {count:N0}/{total:N0} ({pct:F1}%) — {effect}");
+    }
+
+    private static void WriteAmbiguousWarning(StringBuilder sb, double pct)
+        => sb.AppendLine($"⚠ Ambiguous fraction exceeds {AmbiguousWarnPct:F0}% ({pct:F1}%) — overall entropy may reflect gaps/unknowns more than base composition");
+
     private static int AutoWindowSize(int seqLen) => Windowing.AutoWindowSize(seqLen);
 
+    // ≤40 windows: one row per window; longer profiles are aggregated by WriteSegmentProfile.
     private static void WriteFullProfile(StringBuilder sb, (long offset, double entropy)[] results, double hMax, SequenceRecord record)
     {
         sb.AppendLine($"  {"Pos",8}  {"H_norm",7}  {"H_raw",8}  Bar");

@@ -15,6 +15,16 @@ public class M2AnalysisTests : IDisposable
             ">test_dna ATGC test\nATGCGATCGATCGATCGATCGATCGATCG\n");
         File.WriteAllText(Path.Combine(_tmpDir, "protein.fasta"),
             ">test_prot\nMVLSPADKTNVKAAWGKVGAHAGEYGAEALERMFLSFPTTKTYFPHFDLSH\n");
+        File.WriteAllText(Path.Combine(_tmpDir, "ambiguous.fasta"),
+            ">amb 10 of 26 N\nACGTACGTACGTACGTNNNNNNNNNN\n");
+        File.WriteAllText(Path.Combine(_tmpDir, "homopolymer.fasta"),
+            ">hp\nAAAAAAAAAANNNNNNNNNN\n");
+        File.WriteAllText(Path.Combine(_tmpDir, "amb4.fasta"),
+            ">amb4 4% N\n" + string.Concat(Enumerable.Repeat("ACGT", 24)) + "NNNN\n");
+        File.WriteAllText(Path.Combine(_tmpDir, "amb8.fasta"),
+            ">amb8 8% N\n" + string.Concat(Enumerable.Repeat("ACGT", 23)) + "NNNNNNNN\n");
+        File.WriteAllText(Path.Combine(_tmpDir, "allambiguous.fasta"),
+            ">all_n\n" + new string('N', 20) + "\n");
     }
 
     public void Dispose()
@@ -58,6 +68,71 @@ public class M2AnalysisTests : IDisposable
         Assert.Contains("Normalized", result);
         Assert.Contains("Sliding Window", result);
     }
+
+    // ── EntropyAnalyzer ambiguity handling ──
+
+    [Fact]
+    public void Entropy_NoAmbiguousCodes_NoFactLine()
+    {
+        var result = EntropyAnalyzer.Analyze(Path.Combine(_tmpDir, "dna.fasta"));
+        Assert.DoesNotContain("Ambiguous codes:", result);
+    }
+
+    [Fact]
+    public void Entropy_AmbiguousExcluded_HOverUnambiguousOnly()
+    {
+        // 16 unambiguous (ACGT x4) + 10 N: filtered overall H = log2(4) = 2.0 exactly.
+        var result = EntropyAnalyzer.Analyze(Path.Combine(_tmpDir, "ambiguous.fasta"));
+        Assert.Contains("excluded from overall entropy", result);
+        Assert.Contains("2.0000 bits/symbol", result);
+    }
+
+    [Fact]
+    public void Entropy_AmbiguousIncluded_OptInChangesOverall()
+    {
+        // 10 A + 10 N: filtered → single symbol, H = 0; included → p=0.5 each, H = 1.0.
+        var excluded = EntropyAnalyzer.Analyze(Path.Combine(_tmpDir, "homopolymer.fasta"));
+        var included = EntropyAnalyzer.Analyze(Path.Combine(_tmpDir, "homopolymer.fasta"), includeAmbiguous: true);
+        Assert.Contains("0.0000 bits/symbol", excluded);
+        Assert.Contains("1.0000 bits/symbol", included);
+        Assert.Contains("included in overall entropy", included);
+    }
+
+    [Fact]
+    public void Entropy_AmbiguousWarningBoundary()
+    {
+        // 4% ambiguous → no warning; 8% → ⚠ fires.
+        var below = EntropyAnalyzer.Analyze(Path.Combine(_tmpDir, "amb4.fasta"));
+        var above = EntropyAnalyzer.Analyze(Path.Combine(_tmpDir, "amb8.fasta"));
+        Assert.Contains("Ambiguous codes:", below);
+        Assert.DoesNotContain("⚠", below);
+        Assert.Contains("⚠", above);
+    }
+
+    [Fact]
+    public void Entropy_GcEncoding_AmbiguousNoEffectLine()
+    {
+        // gc encoding: ambiguity is already folded to 0 — fact line states no effect, no filtering.
+        var result = EntropyAnalyzer.Analyze(Path.Combine(_tmpDir, "ambiguous.fasta"), 0, 0, "gc");
+        Assert.Contains("no effect on GC binary signal", result);
+    }
+
+    [Fact]
+    public void Entropy_AllAmbiguous_OverallEntropyZeroWithoutCrash()
+    {
+        // All-N record: filtered set empty → H = 0, no crash/NaN.
+        var result = EntropyAnalyzer.Analyze(Path.Combine(_tmpDir, "allambiguous.fasta"));
+        Assert.Contains("0.0000 bits/symbol", result);
+        Assert.Contains("excluded from overall entropy", result);
+    }
+
+    [Fact]
+    public void Entropy_ProteinRecord_NoAmbiguousFactLine()
+    {
+        var result = EntropyAnalyzer.Analyze(Path.Combine(_tmpDir, "protein.fasta"));
+        Assert.DoesNotContain("Ambiguous codes:", result);
+    }
+
 
     // ── AutocorrAnalyzer ──
 
