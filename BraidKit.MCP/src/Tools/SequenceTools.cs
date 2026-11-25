@@ -129,18 +129,20 @@ internal class SequenceTools
     // ── Analysis tools ──
 
     [McpServerTool]
-    [Description("k-mer 频率统计、熵、Zipf 幂律分析。用于密码子使用表、序列特征发现。")]
+    [Description("k-mer 频率统计、熵、Zipf 幂律分析。用于密码子使用表、序列特征发现。aggregate/shuffleControl 用于多记录文件：池化为单一分布，shuffleControl 额外给同组成洗牌零上下文对照（S_k = 组成之外的每碱基上下文结构）。")]
     public string Kmer(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("最大 n-gram 大小（默认 6）")] int maxN = 6,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
         [Description("区域结束（1-based，0=全序列）")] int end = 0,
         [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false,
-        [Description("翻译为蛋白质后再统计")] bool translate = false)
-        => McpOutput.Truncate(KmerAnalyzer.Analyze(filePath, maxN, start, end, cds: cds, translate: translate));
+        [Description("翻译为蛋白质后再统计")] bool translate = false,
+        [Description("池化所有记录为单一 k-mer 频率分布（记录边界接缝 k-mer 计入）")] bool aggregate = false,
+        [Description("同组成洗牌零上下文对照；S_k = Cond.H_shuf − Cond.H_real = 组成之外的每碱基上下文结构（多记录文件隐含聚合）")] bool shuffleControl = false)
+        => McpOutput.Truncate(KmerAnalyzer.Analyze(filePath, maxN, start, end, cds: cds, translate: translate, aggregate: aggregate, shuffleControl: shuffleControl));
 
     [McpServerTool]
-    [Description("熵分析。归一化熵值、自适应分段、组成异常区域检测。整体熵默认排除歧义码（N/IUPAC/gap），占比 >5% 时警告；滑动窗口始终保留歧义码。")]
+    [Description("熵分析。归一化熵值、自适应分段、组成异常区域检测。整体熵默认排除歧义码（N/IUPAC/gap），占比 >5% 时警告；滑动窗口始终保留歧义码。summary 模式每条记录一行并给汇总块，适合多记录文件。")]
     public string Entropy(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("窗口大小（0=自动缩放）")] int windowSize = 0,
@@ -149,8 +151,9 @@ internal class SequenceTools
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
         [Description("区域结束（1-based，0=全序列）")] int end = 0,
         [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false,
-        [Description("整体熵是否包含歧义码（默认 false=排除；滑动窗口始终包含）")] bool includeAmbiguous = false)
-        => McpOutput.Truncate(EntropyAnalyzer.Analyze(filePath, windowSize, step, encoding, start, end, cds: cds, includeAmbiguous: includeAmbiguous));
+        [Description("整体熵是否包含歧义码（默认 false=排除；滑动窗口始终包含）")] bool includeAmbiguous = false,
+        [Description("summary 模式：每条记录一行 + min/median/mean/max 汇总块（适合多记录文件）")] bool summary = false)
+        => McpOutput.Truncate(EntropyAnalyzer.Analyze(filePath, windowSize, step, encoding, start, end, cds: cds, includeAmbiguous: includeAmbiguous, summary: summary));
 
     [McpServerTool]
     [Description("自相关与周期性检测。用于检测密码子周期(3bp)、核小体重复(~147bp)等。")]

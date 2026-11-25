@@ -50,6 +50,14 @@ public static partial class AnnotResolver
 
         var gbText = await ncbi.FetchGenBankTextAsync(nucleotideId);
 
+        // CON master records (RefSeq chromosomes are component-joins) carry a FEATURES section
+        // without the component-level gene/CDS entries — annot would quietly come back empty.
+        // Surface it so the agent knows to target a component accession instead.
+        if (gbText.Contains("\nCONTIG"))
+            notes.Add("This accession is a CON master record (component-join): gene/CDS annotations " +
+                      "live on the component records, not on this master — candidates here are likely " +
+                      "empty. Fetch a component/WGS accession instead.");
+
         var geneIds = GeneIdRegex().Matches(gbText)
             .Select(m => m.Groups[1].Value)
             .Distinct()

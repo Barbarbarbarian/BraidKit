@@ -11,7 +11,7 @@ public static class EntropyAnalyzer
     /// <summary>Ambiguous-code fraction above which the overall-entropy warning fires.</summary>
     private const double AmbiguousWarnPct = 5.0;
 
-    public static string Analyze(string filePath, int windowSize = 0, int step = 0, string encoding = "raw", int start = 0, int end = 0, bool cds = false, bool includeAmbiguous = false)
+    public static string Analyze(string filePath, int windowSize = 0, int step = 0, string encoding = "raw", int start = 0, int end = 0, bool cds = false, bool includeAmbiguous = false, bool summary = false)
     {
         var err = ErrorResult.ValidateFile(filePath);
         if (err is not null) return err;
@@ -19,12 +19,14 @@ public static class EntropyAnalyzer
         try
         {
             var records = SequenceReader.ReadRegion(filePath, start, end, cds);
+            if (summary)
+                return AnalyzeSummary(records, includeAmbiguous);
             var sb = new StringBuilder();
 
             foreach (var record in records)
             {
                 sb.AppendLine($"# {record.Header ?? record.Type.ToString()}");
-                sb.AppendLine($"Length: {record.Length:N0} {GetTypeLabel(record.Type)}");
+                sb.AppendLine($"Length: {record.Length:N0} {SequenceTypeLabels.GetTypeLabel(record.Type)}");
                 sb.AppendLine();
 
                 ReadOnlySpan<byte> seq = record.Sequence;
@@ -77,13 +79,7 @@ public static class EntropyAnalyzer
                     {
                         // Filter ambiguous codes for the overall statistic only; sliding window
                         // keeps them so N-runs show up as low-entropy valleys at genomic positions.
-                        var clean = new byte[seq.Length - ambiguousCount];
-                        int w = 0;
-                        foreach (var b in seq)
-                        {
-                            if (!NucleotideHelper.IsAmbiguous(b)) clean[w++] = b;
-                        }
-                        overallSignal = NumericEncoder.Encode(clean, record.Type, NumericEncoding.RawNumeric);
+                        overallSignal = NumericEncoder.Encode(FilterAmbiguous(seq), record.Type, NumericEncoding.RawNumeric);
                         WriteAmbiguousNotes(sb, ambiguousCount, seq.Length,
                             "excluded from overall entropy (sliding window keeps them)");
                     }
@@ -254,11 +250,70 @@ public static class EntropyAnalyzer
                                                  pos >= 1_000 ? $"{pos / 1_000.0:F1}k" :
                                                  pos.ToString();
 
-    private static string GetTypeLabel(SequenceType type) => type switch
+    /// <summary>Strip ambiguous codes (N/IUPAC/gap) — used for the overall statistic.</summary>
+    private static byte[] FilterAmbiguous(ReadOnlySpan<byte> seq)
     {
-        SequenceType.DNA => "bp",
-        SequenceType.RNA => "bp",
-        SequenceType.Protein => "aa",
-        _ => "symbols",
-    };
+        var clean = new byte[seq.Length - NucleotideHelper.CountAmbiguous(seq)];
+        int w = 0;
+        foreach (var b in seq)
+        {
+            if (!NucleotideHelper.IsAmbiguous(b)) clean[w++] = b;
+        }
+        return clean;
+    }
+
+    /// <summary>
+    /// Multi-record mode: one line per record + a min/median/mean/max block. Overall entropy
+    /// only (raw encoding; ambiguity-filtered per includeAmbiguous; Unknown treated as
+    /// nucleotide, hMax = 2 bits). Skips the sliding-window profile entirely.
+    /// </summary>
+    private static string AnalyzeSummary(IEnumerable<SequenceRecord> records, bool includeAmbiguous)
+    {
+        var sb = new StringBuilder();
+        var norms = new List<double>();
+        int totalAmb = 0;
+        int warnCount = 0;
+        long totalLen = 0;
+        foreach (var record in records)
+        {
+            var seq = record.Sequence;
+            bool isNtLike = record.Type is SequenceType.DNA or SequenceType.RNA or SequenceType.Unknown;
+            int amb = isNtLike ? NucleotideHelper.CountAmbiguous(seq) : 0;
+            double[] sig = (isNtLike && amb > 0 && !includeAmbiguous)
+                ? NumericEncoder.Encode(FilterAmbiguous(seq), record.Type, NumericEncoding.RawNumeric)
+                : NumericEncoder.Encode(seq, record.Type, NumericEncoding.RawNumeric);
+            int alphabet = record.Type switch
+            {
+                SequenceType.Protein => 20,
+                _ => 4,
+            };
+            var h = ComputeEntropy(sig);
+            var pct = h / Math.Log2(alphabet) * 100;
+            sb.Append($"{record.Header ?? record.Type.ToString()}  {seq.Length:N0} {SequenceTypeLabels.GetTypeLabel(record.Type)}  H={h:F4}  {pct:F1}%");
+            if (isNtLike && amb > 0)
+            {
+                var pctAmb = amb * 100.0 / seq.Length;
+                sb.Append($"  amb={amb:N0} ({pctAmb:F1}%)");
+                if (pctAmb > AmbiguousWarnPct) { sb.Append(" ⚠"); warnCount++; }
+            }
+            sb.AppendLine();
+            norms.Add(pct);
+            totalAmb += amb;
+            totalLen += seq.Length;
+        }
+
+        sb.AppendLine();
+        sb.AppendLine($"--- Summary ({records.Count()} records, {totalLen:N0} total) ---");
+        if (norms.Count > 0)
+        {
+            norms.Sort();
+            var median = norms.Count % 2 == 1
+                ? norms[norms.Count / 2]
+                : (norms[norms.Count / 2 - 1] + norms[norms.Count / 2]) / 2;
+            sb.AppendLine($"  H_norm: min={norms[0]:F1}%  median={median:F1}%  mean={norms.Average():F1}%  max={norms[^1]:F1}%");
+            if (totalAmb > 0)
+                sb.AppendLine($"  Ambiguous: {totalAmb:N0} codes total; {warnCount} record(s) above the 5% warning threshold");
+        }
+        return sb.ToString();
+    }
 }

@@ -23,7 +23,7 @@ public static class MorphStemAnalyzer
             foreach (var record in records)
             {
                 sb.AppendLine($"# {record.Header ?? record.Type.ToString()}");
-                sb.AppendLine($"Length: {record.Length:N0} {GetTypeLabel(record.Type)}");
+                sb.AppendLine($"Length: {record.Length:N0} {SequenceTypeLabels.GetTypeLabel(record.Type)}");
                 sb.AppendLine();
 
                 var bpeResult = BpeTokenizer.Tokenize<byte>(record.Sequence, vocabSize, false);
@@ -119,12 +119,4 @@ public static class MorphStemAnalyzer
             return AminoAcidHelper.ToString(tokens);
         return NucleotideHelper.ToString(tokens, type);
     }
-
-    private static string GetTypeLabel(SequenceType type) => type switch
-    {
-        SequenceType.DNA => "bp",
-        SequenceType.RNA => "bp",
-        SequenceType.Protein => "aa",
-        _ => "symbols",
-    };
 }

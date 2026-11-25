@@ -25,7 +25,7 @@ public static class FingerprintAnalyzer
                 var sha256 = ComputeHash(record.Sequence, "SHA256");
 
                 sb.AppendLine($"# {header}");
-                sb.AppendLine($"  Length:     {record.Length:N0} {GetTypeLabel(record.Type)}");
+                sb.AppendLine($"  Length:     {record.Length:N0} {SequenceTypeLabels.GetTypeLabel(record.Type)}");
                 sb.AppendLine($"  Type:       {record.Type}");
                 sb.AppendLine($"  MD5:        {md5}");
                 sb.AppendLine($"  SHA256:     {sha256}");
@@ -68,12 +68,5 @@ public static class FingerprintAnalyzer
     {
         SequenceType.Protein => AminoAcidHelper.ToString(seq),
         _ => NucleotideHelper.ToString(seq, type),
-    };
-
-    private static string GetTypeLabel(SequenceType type) => type switch
-    {
-        SequenceType.DNA or SequenceType.RNA => "bp",
-        SequenceType.Protein => "aa",
-        _ => "symbols",
     };
 }

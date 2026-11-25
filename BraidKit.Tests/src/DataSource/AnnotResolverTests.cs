@@ -89,6 +89,30 @@ public class AnnotResolverTests
         Assert.Equal("P04864", result.Candidates[0].Accession);
     }
 
+    private const string ConMasterText = """
+    LOCUS       NC_001136            1531933 bp    DNA     linear   CON 10-JUL-2026
+    DEFINITION  Saccharomyces cerevisiae S288C chromosome IV, complete sequence.
+    ACCESSION   NC_001136
+    FEATURES             Location/Qualifiers
+         source          1..1531933
+                         /organism="Saccharomyces cerevisiae S288C"
+    CONTIG      join(NC_002751.1..NC_002751.2)
+    //
+    """;
+
+    [Fact]
+    public async Task Resolve_ConMaster_AddsGuidanceNote()
+    {
+        // CON 主记录（RefSeq 染色体）的 master FEATURES 没有 CDS——必须提示 Agent
+        // 去组件 accession 上找注释，而不是静默返回空结果（BK-3）。
+        var ncbi = new NcbiService(StubNcbi(ConMasterText));
+        var uniprot = new UniProtService(StubUniProt(_ => (HttpStatusCode.OK, """{"results":[]}""")));
+
+        var result = await AnnotResolver.ResolveAsync(ncbi, uniprot, "NC_001136");
+
+        Assert.Contains(result.Notes, n => n.Contains("CON master record"));
+    }
+
     [Fact]
     public async Task Resolve_CrlfLineEndings_StillParsesOrganism()
     {

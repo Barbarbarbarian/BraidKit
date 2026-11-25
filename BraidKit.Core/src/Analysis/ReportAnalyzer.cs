@@ -34,7 +34,7 @@ public static class ReportAnalyzer
                     ? r.Header![..57] + "..."
                     : r.Header ?? r.Type.ToString();
                 sb.AppendLine($"[{idx + 1}] {shortHeader}");
-                sb.AppendLine($"  Type: {r.Type}  Length: {r.Length:N0} {GetTypeLabel(r.Type)}");
+                sb.AppendLine($"  Type: {r.Type}  Length: {r.Length:N0} {SequenceTypeLabels.GetTypeLabel(r.Type)}");
 
                 if (r.Qualities is not null)
                     sb.AppendLine($"  Qual: {r.Qualities.Length:N0} scores");
@@ -231,12 +231,4 @@ public static class ReportAnalyzer
         var sum = values.Sum(v => (v - avg) * (v - avg));
         return Math.Sqrt(sum / values.Count);
     }
-
-    private static string GetTypeLabel(SequenceType type) => type switch
-    {
-        SequenceType.DNA => "bp",
-        SequenceType.RNA => "bp",
-        SequenceType.Protein => "aa",
-        _ => "symbols",
-    };
 }

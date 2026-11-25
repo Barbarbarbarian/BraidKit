@@ -304,9 +304,13 @@ var kmerCmd = new Command("kmer", "k-mer frequency, entropy, and Zipf analysis")
 var kmerFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
 var kmerMaxNOpt = new Option<int>("--max-n", "-n") { DefaultValueFactory = _ => 6, Description = "Maximum n-gram size" };
 var kmerTransOpt = new Option<bool>("--translate", "-t") { DefaultValueFactory = _ => false, Description = "Translate DNA/RNA to protein first (frame 0)" };
+var kmerAggregateOpt = new Option<bool>("--aggregate") { DefaultValueFactory = _ => false, Description = "Pool all records into one k-mer distribution (junction k-mers at record boundaries included)" };
+var kmerShuffleOpt = new Option<bool>("--shuffle-control") { DefaultValueFactory = _ => false, Description = "Composition-matched shuffle null; S_k = Cond.H_shuf − Cond.H_real = per-base context structure beyond composition (implies aggregation for multi-record files)" };
 kmerCmd.Arguments.Add(kmerFileArg);
 kmerCmd.Options.Add(kmerMaxNOpt);
 kmerCmd.Options.Add(kmerTransOpt);
+kmerCmd.Options.Add(kmerAggregateOpt);
+kmerCmd.Options.Add(kmerShuffleOpt);
 kmerCmd.Options.Add(regionStartOpt);
 kmerCmd.Options.Add(regionEndOpt);
 kmerCmd.Options.Add(cdsOpt);
@@ -315,10 +319,12 @@ kmerCmd.SetAction(parseResult =>
     var file = parseResult.GetValue(kmerFileArg)!;
     var maxN = parseResult.GetValue(kmerMaxNOpt);
     var trans = parseResult.GetValue(kmerTransOpt);
+    var agg = parseResult.GetValue(kmerAggregateOpt);
+    var sc = parseResult.GetValue(kmerShuffleOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
     var cds = parseResult.GetValue(cdsOpt);
-    Console.WriteLine(KmerAnalyzer.Analyze(file, maxN, start, end, cds: cds, translate: trans));
+    Console.WriteLine(KmerAnalyzer.Analyze(file, maxN, start, end, cds: cds, translate: trans, aggregate: agg, shuffleControl: sc));
 });
 rootCmd.Subcommands.Add(kmerCmd);
 
@@ -329,11 +335,13 @@ var entropyWinOpt = new Option<int>("--window", "-w") { DefaultValueFactory = _ 
 var entropyStepOpt = new Option<int>("--step", "-s") { DefaultValueFactory = _ => 0, Description = "Step size (0 = auto)" };
 var entropyEncOpt = new Option<string>("--encoding", "-e") { DefaultValueFactory = _ => "raw", Description = "Encoding: raw, gc" };
 var entropyIncludeAmbiguousOpt = new Option<bool>("--include-ambiguous") { DefaultValueFactory = _ => false, Description = "Include ambiguous codes (N/IUPAC/gap) in overall entropy (default: excluded; sliding window always keeps them)" };
+var entropySummaryOpt = new Option<bool>("--summary") { DefaultValueFactory = _ => false, Description = "One line per record + min/median/mean/max block; no sliding-window profile (for multi-record files)" };
 entropyCmd.Arguments.Add(entropyFileArg);
 entropyCmd.Options.Add(entropyWinOpt);
 entropyCmd.Options.Add(entropyStepOpt);
 entropyCmd.Options.Add(entropyEncOpt);
 entropyCmd.Options.Add(entropyIncludeAmbiguousOpt);
+entropyCmd.Options.Add(entropySummaryOpt);
 entropyCmd.Options.Add(regionStartOpt);
 entropyCmd.Options.Add(regionEndOpt);
 entropyCmd.Options.Add(cdsOpt);
@@ -344,10 +352,11 @@ entropyCmd.SetAction(parseResult =>
     var step = parseResult.GetValue(entropyStepOpt);
     var enc = parseResult.GetValue(entropyEncOpt)!;
     var incAmbig = parseResult.GetValue(entropyIncludeAmbiguousOpt);
+    var sum = parseResult.GetValue(entropySummaryOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
     var cds = parseResult.GetValue(cdsOpt);
-    Console.WriteLine(EntropyAnalyzer.Analyze(file, win, step, enc, start, end, cds: cds, includeAmbiguous: incAmbig));
+    Console.WriteLine(EntropyAnalyzer.Analyze(file, win, step, enc, start, end, cds: cds, includeAmbiguous: incAmbig, summary: sum));
 });
 rootCmd.Subcommands.Add(entropyCmd);
 

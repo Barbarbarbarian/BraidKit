@@ -25,6 +25,8 @@ public class M2AnalysisTests : IDisposable
             ">amb8 8% N\n" + string.Concat(Enumerable.Repeat("ACGT", 23)) + "NNNNNNNN\n");
         File.WriteAllText(Path.Combine(_tmpDir, "allambiguous.fasta"),
             ">all_n\n" + new string('N', 20) + "\n");
+        File.WriteAllText(Path.Combine(_tmpDir, "multi.fasta"),
+            ">rec1\nACGTACGTAC\n>rec2\nACGTTTGGCCAA\n");
     }
 
     public void Dispose()
@@ -41,6 +43,24 @@ public class M2AnalysisTests : IDisposable
         Assert.Contains("Entropy", result);
         Assert.Contains("Zipf", result);
         Assert.Contains("Conditional Entropy Curve", result);
+    }
+
+    [Fact]
+    public void Kmer_Aggregate_PoolsRecords()
+    {
+        var result = KmerAnalyzer.Analyze(Path.Combine(_tmpDir, "multi.fasta"), maxN: 3, aggregate: true);
+        Assert.Contains("pooled: 2 records", result);
+        Assert.Contains("junction k-mers", result);
+    }
+
+    [Fact]
+    public void Kmer_ShuffleControl_AddsSectionAndSparseWarning()
+    {
+        // 26 bp vs 4^3=64 cells → 26 < 50×64，稀疏警告必须触发（BK-2 小样本偏差提示）
+        var result = KmerAnalyzer.Analyze(Path.Combine(_tmpDir, "ambiguous.fasta"), maxN: 3, shuffleControl: true);
+        Assert.Contains("Shuffle Control", result);
+        Assert.Contains("S_k", result);
+        Assert.Contains("⚠ small-sample", result);
     }
 
     // ── EntropyAnalyzer ──
@@ -131,6 +151,24 @@ public class M2AnalysisTests : IDisposable
     {
         var result = EntropyAnalyzer.Analyze(Path.Combine(_tmpDir, "protein.fasta"));
         Assert.DoesNotContain("Ambiguous codes:", result);
+    }
+
+    [Fact]
+    public void Entropy_UnknownType_LabelHintsInference()
+    {
+        // 无 T/U 的 poly-A+N 序列判 Unknown —— label 必须提示推断不确定（BK-4）
+        var result = EntropyAnalyzer.Analyze(Path.Combine(_tmpDir, "homopolymer.fasta"));
+        Assert.Contains("inferred as Unknown", result);
+    }
+
+    [Fact]
+    public void Entropy_Summary_OneLinePerRecord_WithSummaryBlock()
+    {
+        var result = EntropyAnalyzer.Analyze(Path.Combine(_tmpDir, "multi.fasta"), summary: true);
+        Assert.Contains("Summary (2 records", result);
+        Assert.Contains("rec1", result);
+        Assert.Contains("rec2", result);
+        Assert.DoesNotContain("Sliding Window", result);
     }
 
 
