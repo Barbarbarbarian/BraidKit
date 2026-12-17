@@ -127,7 +127,7 @@ BraidKit 的 MCP Server (`BraidKit.MCP/`) 注册了所有工具的 MCP 接口。
 ```python
 # 示例: agent 通过 MCP 调用 validate-mutation
 # 连接: braidkit-mcp (自动暴露全部工具)
-# 调用: ValidateMutation(filePath="braf.fasta", gene="BRAF",
-#                        proteinChange="V600E", cds=true)
+# 调用: validate_mutation(filePath="braf.fasta", gene="BRAF",
+#                         proteinChange="V600E", cds=true)
 # 返回: { status: "MISSENSE", codon: "GTG→GAG", change: "V→E" }
 ```
