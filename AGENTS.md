@@ -6,7 +6,7 @@
 
 ```bash
 dotnet build                         # 全量
-dotnet test                          # 266 xunit 测试
+dotnet test                          # 278 xunit 测试
 dotnet publish BraidKit.CLI -c Release -o dist  # AOT 原生单文件
 ```
 
@@ -213,7 +213,7 @@ CLI/MCP 参数：`--simple`（回退）、`--min-anchor`（默认 16，越小越
 ## 测试
 
 - xunit，单项目 `BraidKit.Tests/`
-- 266 测试，全部 fast（无真实网络依赖；ClinVar/Ensembl/AnnotResolver 用 mock HTTP，其余纯结构）
+- 278 测试，全部 fast（无真实网络依赖；ClinVar/Ensembl/AnnotResolver 用 mock HTTP，其余纯结构）
 - 覆盖所有分析器 + 数据源 + IO + Sequentia 算法
 
 ## Gitignore 注意事项
