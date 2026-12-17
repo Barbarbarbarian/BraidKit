@@ -25,8 +25,8 @@
 
         <!-- NuGet 包元数据（暂未发布到 NuGet，预留配置） -->
         <PackageId>BraidKit-MCP</PackageId>
-        <PackageVersion>0.1.0</PackageVersion>
-        <PackageTags>BraidKit; MCP; HVAC</PackageTags>
+        <!-- PackageVersion 从 Directory.Build.props 的 <Version> 继承，统一版本号 -->
+        <PackageTags>BraidKit; MCP; sequence-analysis; bioinformatics</PackageTags>
         <Description>BraidKit MCP Server</Description>
         <PackageReadmeFile>README.md</PackageReadmeFile>
     </PropertyGroup>
