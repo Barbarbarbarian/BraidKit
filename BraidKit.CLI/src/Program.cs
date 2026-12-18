@@ -454,13 +454,15 @@ runlenCmd.SetAction(parseResult =>
 rootCmd.Subcommands.Add(runlenCmd);
 
 // --- repeats ---
-var repeatsCmd = new Command("repeats", "Repeat sequence detection (tandem repeats, microsatellites)");
+var repeatsCmd = new Command("repeats", "Repeat sequence detection (tandem repeats, microsatellites; --join for cross-contig)");
 var repeatsFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
 var repeatsMinLenOpt = new Option<int>("--min-length", "-l") { DefaultValueFactory = _ => 10, Description = "Minimum repeat length" };
 var repeatsTopNOpt = new Option<int>("--top", "-n") { DefaultValueFactory = _ => 20, Description = "Number of top results" };
+var repeatsJoinOpt = new Option<bool>("--join") { Description = "Join all records with 150N spacers and detect repeats across contigs (draft assemblies); occurrences reported as contig:position" };
 repeatsCmd.Arguments.Add(repeatsFileArg);
 repeatsCmd.Options.Add(repeatsMinLenOpt);
 repeatsCmd.Options.Add(repeatsTopNOpt);
+repeatsCmd.Options.Add(repeatsJoinOpt);
 repeatsCmd.Options.Add(regionStartOpt);
 repeatsCmd.Options.Add(regionEndOpt);
 repeatsCmd.Options.Add(cdsOpt);
@@ -469,10 +471,11 @@ repeatsCmd.SetAction(parseResult =>
     var file = parseResult.GetValue(repeatsFileArg)!;
     var minLen = parseResult.GetValue(repeatsMinLenOpt);
     var topN = parseResult.GetValue(repeatsTopNOpt);
+    var join = parseResult.GetValue(repeatsJoinOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
     var cds = parseResult.GetValue(cdsOpt);
-    Console.WriteLine(RepeatsAnalyzer.Analyze(file, minLen, topN, start, end, cds: cds));
+    Console.WriteLine(RepeatsAnalyzer.Analyze(file, minLen, topN, start, end, cds: cds, join: join));
 });
 rootCmd.Subcommands.Add(repeatsCmd);
 
@@ -595,14 +598,20 @@ var dpFileAArg = new Argument<string>("file-a") { Description = "First FASTA/FAS
 var dpFileBOpt = new Option<string?>("--file-b", "-b") { Description = "Second file (omit for self-comparison)" };
 var dpWinOpt = new Option<int>("--window", "-w") { DefaultValueFactory = _ => 100, Description = "Window size" };
 var dpStepOpt = new Option<int>("--step", "-s") { DefaultValueFactory = _ => 50, Description = "Step size" };
-var dpFmtOpt = new Option<string>("--format", "-f") { DefaultValueFactory = _ => "ascii", Description = "Output: ascii, data" };
+var dpFmtOpt = new Option<string>("--format", "-f") { DefaultValueFactory = _ => "ascii", Description = "Output: ascii, data, pairs (top similar window pairs — the list form for locating diverged repeats)" };
 var dpWidthOpt = new Option<int>("--width") { DefaultValueFactory = _ => 60, Description = "Display width (columns)" };
+var dpTopOpt = new Option<int>("--top", "-n") { DefaultValueFactory = _ => 10, Description = "Number of pairs for --format pairs" };
+var dpMinSimOpt = new Option<double>("--min-sim") { DefaultValueFactory = _ => 0.5, Description = "Similarity floor for --format pairs (diverged repeats sit ~0.7-0.8; random DNA ~0.25-0.4)" };
+var dpJoinOpt = new Option<bool>("--join") { Description = "Join multi-record files with 150N spacers so comparisons span contigs (positions reported as contig:position)" };
 dpCmd.Arguments.Add(dpFileAArg);
 dpCmd.Options.Add(dpFileBOpt);
 dpCmd.Options.Add(dpWinOpt);
 dpCmd.Options.Add(dpStepOpt);
 dpCmd.Options.Add(dpFmtOpt);
 dpCmd.Options.Add(dpWidthOpt);
+dpCmd.Options.Add(dpTopOpt);
+dpCmd.Options.Add(dpMinSimOpt);
+dpCmd.Options.Add(dpJoinOpt);
 dpCmd.SetAction(parseResult =>
 {
     var fileA = parseResult.GetValue(dpFileAArg)!;
@@ -611,7 +620,10 @@ dpCmd.SetAction(parseResult =>
     var step = parseResult.GetValue(dpStepOpt);
     var fmt = parseResult.GetValue(dpFmtOpt)!;
     var w = parseResult.GetValue(dpWidthOpt);
-    Console.WriteLine(DotPlotAnalyzer.Analyze(fileA, fileB, win, step, fmt, w));
+    var topN = parseResult.GetValue(dpTopOpt);
+    var minSim = parseResult.GetValue(dpMinSimOpt);
+    var join = parseResult.GetValue(dpJoinOpt);
+    Console.WriteLine(DotPlotAnalyzer.Analyze(fileA, fileB, win, step, fmt, w, topN, minSim, join));
 });
 rootCmd.Subcommands.Add(dpCmd);
 

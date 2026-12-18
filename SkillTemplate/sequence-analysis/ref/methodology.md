@@ -205,6 +205,21 @@ UniProt 搜索默认加 `reviewed:true`（仅 Swiss-Prot 人工审核），减�
 
 ---
 
+### 经验 #3.4 — 多 contig 组装上找跨 record 重复：--join 与 -f pairs
+
+- **来源**: BK-5/BK-6 实测（Claude Conjectures 跨 contig slot-template 对 + Hankyphage DGR TR/VR 定位）
+- **日期**: 2026-12-18
+- **可信度**: 确定（工具行为，有测试）
+
+**现象**: `repeats` 按 record 逐条计算——跨 contig 的精确重复对完全不可见，手工拼 N 间隔才能检出；`dot-plot` ASCII 矩阵的背景散点会淹没 diverged 重复对（identity ~0.78 的 TR/VR），肉眼无法定位。
+
+**对策**:
+- 跨 contig 精确重复：`repeats --join`（150N 拼接，occurrence 标注 `contig:pos`；spacer 衍生伪影自动过滤并披露计数）。
+- diverged 重复对定位：`dot-plot -f pairs`（top-N 非重叠高相似窗口对，坐标+identity；`--min-sim` 默认 0.5，diverged 重复 ~0.7-0.8、随机 DNA 0.25-0.4）。两者可叠加（`--join` + `-f pairs` 找跨 contig diverged 对）。
+- 边界：这些是**定位**工具——给出候选坐标后，残基级确认用 `seq-align`。
+
+---
+
 ## 四、推荐工作流（实战验证）
 
 ### 变异分析闭环（人类）

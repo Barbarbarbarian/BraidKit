@@ -209,15 +209,16 @@ internal class SequenceTools
         => McpOutput.Truncate(RunLengthAnalyzer.Analyze(filePath, start, end, cds: cds));
 
     [McpServerTool]
-    [Description("重复序列检测。使用后缀数组检测串联重复、微卫星、SINE/LINE 等重复元件。")]
+    [Description("重复序列检测。使用后缀数组检测串联重复、微卫星、SINE/LINE 等重复元件。join=true 拼接全部 record（150N 间隔）检测跨 contig 重复（多 contig 组装），occurrence 标注为 contig:position。")]
     public string Repeats(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("最小重复长度（默认 10）")] int minLength = 10,
         [Description("显示前 N 个结果（默认 20）")] int topN = 20,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
         [Description("区域结束（1-based，0=全序列）")] int end = 0,
-        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
-        => McpOutput.Truncate(RepeatsAnalyzer.Analyze(filePath, minLength, topN, start, end, cds: cds));
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false,
+        [Description("拼接全部 record（150N 间隔）检测跨 contig 重复")] bool join = false)
+        => McpOutput.Truncate(RepeatsAnalyzer.Analyze(filePath, minLength, topN, start, end, cds: cds, join: join));
 
     [McpServerTool]
     [Description("规律间距重复阵列检测（CRISPR/ART/DGR 式）：错配容忍的拷贝 + 近恒定间距链 + shuffle 显著性。与 repeats（哪些模式重复出现）不同，回答\"拷贝是否排成阵列\"。GenBank 输入自动排除编码重复并报告回文核心。")]
@@ -282,15 +283,18 @@ internal class SequenceTools
         => McpOutput.Truncate(BpeAnalyzer.Analyze(filePath, vocabSize, topN, start, end, cds: cds));
 
     [McpServerTool]
-    [Description("Dot Plot 比较。生成两条序列的二维相似度矩阵，可视化同源区域和重复结构。")]
+    [Description("Dot Plot 比较。生成两条序列的二维相似度矩阵，可视化同源区域和重复结构。format=pairs 直接列出 top-N 高相似窗口对（坐标+identity）——定位 diverged 重复对（如 DGR TR/VR）比 ASCII 矩阵可靠；join=true 拼接多 record（150N 间隔）跨 contig 比较。")]
     public string DotPlot(
         [Description("第一条序列的 FASTA/FASTQ 文件路径")] string fileA,
         [Description("第二条序列文件（省略则自比较）")] string? fileB = null,
         [Description("滑动窗口大小（默认 100）")] int windowSize = 100,
         [Description("步长（默认 50）")] int stepSize = 50,
-        [Description("输出格式: ascii, data")] string format = "ascii",
-        [Description("输出宽度（默认 60）")] int width = 60)
-        => McpOutput.Truncate(DotPlotAnalyzer.Analyze(fileA, fileB, windowSize, stepSize, format, width));
+        [Description("输出格式: ascii, data, pairs（top 相似窗口对列表）")] string format = "ascii",
+        [Description("输出宽度（默认 60）")] int width = 60,
+        [Description("format=pairs 时返回的对数（默认 10）")] int topN = 10,
+        [Description("format=pairs 时的相似度下限（默认 0.5；diverged 重复对 ~0.7-0.8，随机 DNA ~0.25-0.4）")] double minSimilarity = 0.5,
+        [Description("拼接多 record（150N 间隔）跨 contig 比较")] bool join = false)
+        => McpOutput.Truncate(DotPlotAnalyzer.Analyze(fileA, fileB, windowSize, stepSize, format, width, topN, minSimilarity, join));
 
     [McpServerTool]
     [Description("LZ 字典分析。使用 LZ78/LZ77 分解发现序列重复元素词汇。")]

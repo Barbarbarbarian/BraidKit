@@ -162,7 +162,7 @@ MCP Server 暴露全部工具 + Claude Skill 模板([SkillTemplate/](SkillTempla
 | **模式发现** | `pmi` | 逐点互信息(BPE/多尺度) |
 | | `bpe` | BPE 分词基序发现 |
 | | `lz` | LZ 字典重复分析 |
-| | `repeats` | 串联重复(后缀数组) |
+| | `repeats` | 串联重复(后缀数组)；`--join` 拼接多 contig 检测跨 contig 重复(occurrence 标注 contig:pos) |
 | | `repeat-array` | 规律间距重复阵列(CRISPR/ART/DGR 式，shuffle 显著性检验；GenBank 自动排除编码重复) |
 | | `morph-stem` | BPE 词干-后缀分解基序发现(序列统计分段，非 domain 注释) |
 | | `position-grammar` | 多序列位置特异 k-mer(保守基序) |

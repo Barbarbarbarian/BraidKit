@@ -6,7 +6,7 @@
 
 ```bash
 dotnet build                         # 全量
-dotnet test                          # 289 xunit 测试
+dotnet test                          # 302 xunit 测试
 dotnet publish BraidKit.CLI -c Release -o dist  # AOT 原生单文件
 ```
 
@@ -185,6 +185,15 @@ CLI/MCP 参数：`--simple`（回退）、`--min-anchor`（默认 16，越小越
 - **已知行为**：同一 ~200nt 周期不同相位的种子家族会各自报告（MarsHill/SA1 都出现 2-3 个相位家族）——这不是重复误报：ART 的 ~200nt 单元内部本就含 3-21 个短重复（论文补充材料），相位家族是同一单元结构的切面。
 - `IO/GenBankLocation.cs`（`GenBankLocationParser.TryParse`）：feature Location 字符串首次坐标化（`a..b`/`<`/`>`/`complement`，join 等复合位置返回 false 跳过）——编码排除和后续邻域工具的地基。
 
+## 跨 record 分析（JoinedRecords，BK-5/BK-6）
+
+多 contig 组装的"跨 record 问题"（跨 contig 精确重复、跨 contig diverged 重复对）共享同一构造：`Analysis/JoinedRecords.cs` 把全部 record 用 **150N 间隔**拼接成虚拟序列 + 坐标回映（`Locate`/`FormatSpan` → `contig:1-based-pos`）。`repeats --join` 与 `dot-plot --join` 消费它。
+
+- **两个必须过滤的构造伪影**：(1) N-vs-N 完全匹配——每个 spacer 自身就是完美重复家族，repeats 丢弃任何 occurrence 触碰 spacer 的重复（并披露过滤计数；真实数据实测 30kb 噬菌体双 contig 过滤 16 个）；dot-plot pairs 跳过触碰 spacer 的窗口。(2) 共享的 contig 边缘 k-mer 会延伸进 spacer——同上被覆盖。代价是擦边真实重复也被丢，spacer 取 150 就是为了给真实重复留出完整居中的空间。
+- **蛋白输入直接拒绝**（抛错转友好错误）：N 间隔对蛋白是 Asn 串，会静默毒化所有匹配。
+- **dot-plot `-f pairs`**（BK-6）：ASCII 矩阵 window=50/step=10 下 diverged 重复对（DGR TR/VR ~0.78）淹没在背景散点里——pairs 直列 top-N 非重叠高相似窗口对（坐标+identity）。排除：自比较的对角线带（|Δpos|<window）与镜像三角、**末端截断窗口**（序列尾巴上被截断的窗口只剩几个碱基参与比较，相似度是纯噪声）、join 的 spacer 窗口。贪心非重叠：一个窗口区域在 A/B 两侧各至多出现一次。`--min-sim` 默认 0.5（diverged 重复 ~0.7-0.8，随机 DNA 0.25-0.4）；cells 平方复杂度继承 dot-plot 本身，大输入靠 step 控制。
+- **自比较 + join 时 `joinB = joinA`**——曾漏设导致 B 侧坐标不映射、spacer 过滤不对称（测试抓出）。两个 join 分支（fileB 有无）都要覆盖。
+
 ## annot（UniProt 功能注释查询）
 
 `AnnotAnalyzer` + `UniProtService.FetchAnnotationsAsync`：拉取 Swiss-Prot 人工审核的 feature 表（Domain/Region/Repeat/Motif/Chain/Peptide/Signal/Transmembrane/Active site/Binding site/Site/Disulfide bond/COMPBIAS），按类别分组的 markdown 输出。CLI `annot uniprot <id>`，MCP `protein_annot`。**定位**：域注释查询（Pfam/PROSITE 背书的事实），不是从头域预测——离线从头发现 domain 需要 profile HMM（HMMER 领地，明确不做）。MorphStem 是序列统计分段，措辞已与域注释划清界限。
@@ -215,7 +224,7 @@ CLI/MCP 参数：`--simple`（回退）、`--min-anchor`（默认 16，越小越
 ## 测试
 
 - xunit，单项目 `BraidKit.Tests/`
-- 289 测试，全部 fast（无真实网络依赖；ClinVar/Ensembl/AnnotResolver/NcbiHttpHandler 用 mock HTTP，其余纯结构）
+- 302 测试，全部 fast（无真实网络依赖；ClinVar/Ensembl/AnnotResolver/NcbiHttpHandler 用 mock HTTP，其余纯结构）
 - 覆盖所有分析器 + 数据源 + IO + Sequentia 算法
 
 ## Gitignore 注意事项
