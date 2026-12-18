@@ -1,20 +1,28 @@
 using System.Net;
-using System.Net.Http.Headers;
+using System.Text;
 
 namespace BraidKit.Core.DataSource;
 
 /// <summary>
-/// <see cref="DelegatingHandler"/> for NCBI E-utilities (eutils.ncbi.nlm.nih.gov) that does two
-/// cross-cutting things no individual service should have to implement:
+/// <see cref="DelegatingHandler"/> for NCBI endpoints (E-utilities + BLAST URL API) that does
+/// cross-cutting transport work no individual service should have to implement:
 ///
 /// <list type="bullet">
-/// <item><b>API key injection</b>: appends <c>api_key=...</c> to every E-utilities query string
-/// when <c>NCBI_API_KEY</c> is set. NCBI uses a query parameter (not a header), and the key raises
-/// the rate limit from 3 req/s to 10 req/s. Mirrors the <c>BRAIDKIT_BLAST_EMAIL</c> env-var pattern.</item>
-/// <item><b>Exponential backoff retry</b>: retries 429 (rate limited) and 5xx (server errors) up to
-/// <see cref="MaxRetries"/> times with exponential delays (1s → 2s → 4s). 4xx other than 429 are not
-/// retried (they are client errors that retrying won't fix). Modelled on gget's
-/// <c>_retry_with_exponential_backoff</c> (gget_virus.py:337).</item>
+/// <item><b>API key injection</b> (E-utilities only): appends <c>api_key=...</c> to every
+/// eutils.ncbi.nlm.nih.gov query string when <c>NCBI_API_KEY</c> is set. NCBI uses a query
+/// parameter (not a header), and the key raises the rate limit from 3 req/s to 10 req/s.
+/// Mirrors the <c>BRAIDKIT_BLAST_EMAIL</c> env-var pattern.</item>
+/// <item><b>Exponential backoff retry</b>: retries 429 (rate limited), 5xx (server errors) and
+/// connection-layer failures (<see cref="HttpRequestException"/>/<see cref="IOException"/> —
+/// e.g. a middlebox resetting TLS on URLs it dislikes) up to <see cref="MaxRetries"/> times with
+/// exponential delays (1s → 2s → 4s). 4xx other than 429 are not retried (client errors that
+/// retrying won't fix). Modelled on gget's <c>_retry_with_exponential_backoff</c>.</item>
+/// <item><b>GET→POST fallback</b>: some networks kill long GET URLs at the connection layer
+/// (2026-12-18 measurement: TLS reset above ~350 chars, BK-9). When the URL reaches
+/// <see cref="PostFallbackUrlLength"/>, or when a GET attempt dies with a connection-layer
+/// failure, the request is re-sent as POST with the query string moved into a form-urlencoded
+/// body — NCBI documents POST support for exactly this case (E-utilities and Blast.cgi alike;
+/// BlastService puts whole query sequences in the URL, so it needs this just as much).</item>
 /// </list>
 ///
 /// Non-NCBI hosts pass through untouched. The handler respects the "don't mutate the shared
@@ -24,7 +32,8 @@ namespace BraidKit.Core.DataSource;
 public sealed class NcbiHttpHandler : DelegatingHandler
 {
     private const string EnvApiKey = "NCBI_API_KEY";
-    private const string NcbiHost = "eutils.ncbi.nlm.nih.gov";
+    private const string EutilsHost = "eutils.ncbi.nlm.nih.gov";
+    private const string BlastHost = "blast.ncbi.nlm.nih.gov";
 
     private readonly string _apiKey;
 
@@ -33,6 +42,13 @@ public sealed class NcbiHttpHandler : DelegatingHandler
 
     /// <summary>Initial delay before the first retry. Doubles on each subsequent retry.</summary>
     public TimeSpan InitialDelay { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// GET requests whose full URL length reaches this value are re-sent as POST (query string
+    /// moved into the form body). Default 300 stays below the ~350-char middlebox kill point
+    /// measured in BK-9 and below NCBI's own "use POST above ~500 chars" guidance.
+    /// </summary>
+    public int PostFallbackUrlLength { get; init; } = 300;
 
     /// <summary>
     /// Reads <c>NCBI_API_KEY</c> from the environment. Uses the platform default
@@ -53,26 +69,47 @@ public sealed class NcbiHttpHandler : DelegatingHandler
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        // Only NCBI E-utilities get the API key + retry treatment. Other hosts pass straight through.
-        var isNcbi = string.Equals(request.RequestUri?.Host, NcbiHost, StringComparison.OrdinalIgnoreCase);
-        if (!isNcbi)
+        // Only NCBI endpoints get the transport treatment. Other hosts pass straight through.
+        var host = request.RequestUri?.Host;
+        var isEutils = string.Equals(host, EutilsHost, StringComparison.OrdinalIgnoreCase);
+        var isBlast = string.Equals(host, BlastHost, StringComparison.OrdinalIgnoreCase);
+        if (!isEutils && !isBlast)
             return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
-        var outgoing = WithApiKey(request);
+        // api_key is an E-utilities concept; BLAST requests don't carry it.
+        var outgoing = isEutils ? WithApiKey(request) : request;
+        var asPost = outgoing.Method == HttpMethod.Get &&
+                     outgoing.RequestUri!.AbsoluteUri.Length >= PostFallbackUrlLength;
         var delay = InitialDelay;
 
         for (var attempt = 0; ; attempt++)
         {
+            // A POST request cannot be re-sent (its content stream is consumed), so materialize
+            // each attempt separately. Plain GETs are safe to re-send unchanged.
+            var attemptRequest = asPost && outgoing.Method == HttpMethod.Get
+                ? ToPost(outgoing)
+                : outgoing;
+
             HttpResponseMessage response;
             try
             {
-                response = await base.SendAsync(outgoing, cancellationToken).ConfigureAwait(false);
+                response = await base.SendAsync(attemptRequest, cancellationToken).ConfigureAwait(false);
             }
-            // Cancellation is the caller's decision, not a retryable failure — propagate immediately.
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                // An inner timeout (not the caller's token): treat as retryable transient failure.
+                // An inner timeout (not the caller's token): retryable transient failure.
                 if (attempt >= MaxRetries) throw;
+                await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                delay *= 2;
+                continue;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException)
+            {
+                // Connection-layer failure — the signature of a middlebox killing the request
+                // (TLS reset on long URLs, BK-9). Retry, and escalate GET to POST: moving the
+                // parameters out of the URL is the documented workaround.
+                if (attempt >= MaxRetries) throw;
+                asPost = outgoing.Method == HttpMethod.Get;
                 await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
                 delay *= 2;
                 continue;
@@ -121,5 +158,22 @@ public sealed class NcbiHttpHandler : DelegatingHandler
         foreach (var header in request.Headers)
             clone.Headers.TryAddWithoutValidation(header.Key, header.Value);
         return clone;
+    }
+
+    /// <summary>
+    /// Converts a GET into a POST with the (already URL-encoded) query string moved verbatim into
+    /// a form-urlencoded body. Percent-encoding is shared between query strings and form bodies,
+    /// so no re-encoding is needed. NCBI documents POST for both E-utilities and Blast.cgi.
+    /// </summary>
+    private static HttpRequestMessage ToPost(HttpRequestMessage request)
+    {
+        var builder = new UriBuilder(request.RequestUri!) { Query = null };
+        var post = new HttpRequestMessage(HttpMethod.Post, builder.Uri);
+        var query = request.RequestUri!.Query.TrimStart('?');
+        if (!string.IsNullOrEmpty(query))
+            post.Content = new StringContent(query, Encoding.UTF8, "application/x-www-form-urlencoded");
+        foreach (var header in request.Headers)
+            post.Headers.TryAddWithoutValidation(header.Key, header.Value);
+        return post;
     }
 }

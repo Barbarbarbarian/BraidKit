@@ -1048,6 +1048,7 @@ var blastHitlistOpt = new Option<int>("--hitlist", "-l") { DefaultValueFactory =
 var blastAlignOpt = new Option<int>("--alignments") { DefaultValueFactory = _ => 50, Description = "Alignments shown in report" };
 var blastDescOpt = new Option<int>("--descriptions") { DefaultValueFactory = _ => 50, Description = "One-line descriptions shown in report" };
 var blastEntrezOpt = new Option<string?>("--entrez-query") { Description = "ENTREZ filter, e.g. \"Homo sapiens[Organism]\"" };
+var blastSubmitTimeoutOpt = new Option<int>("--timeout") { DefaultValueFactory = _ => 300, Description = "HTTP timeout in seconds (aligned with fetch-seq)" };
 blastSubmitCmd.Arguments.Add(blastProgramArg);
 blastSubmitCmd.Arguments.Add(blastDbArg);
 blastSubmitCmd.Options.Add(blastQueryOpt);
@@ -1056,6 +1057,7 @@ blastSubmitCmd.Options.Add(blastHitlistOpt);
 blastSubmitCmd.Options.Add(blastAlignOpt);
 blastSubmitCmd.Options.Add(blastDescOpt);
 blastSubmitCmd.Options.Add(blastEntrezOpt);
+blastSubmitCmd.Options.Add(blastSubmitTimeoutOpt);
 blastSubmitCmd.SetAction(async (parseResult, token) =>
 {
     var program = parseResult.GetValue(blastProgramArg)!;
@@ -1066,6 +1068,7 @@ blastSubmitCmd.SetAction(async (parseResult, token) =>
     var alignments = parseResult.GetValue(blastAlignOpt);
     var descriptions = parseResult.GetValue(blastDescOpt);
     var entrez = parseResult.GetValue(blastEntrezOpt);
+    var timeout = parseResult.GetValue(blastSubmitTimeoutOpt);
 
     if (string.IsNullOrWhiteSpace(queryRaw))
     {
@@ -1078,7 +1081,7 @@ blastSubmitCmd.SetAction(async (parseResult, token) =>
     // sequence string.
     var query = File.Exists(queryRaw) ? File.ReadAllText(queryRaw) : queryRaw;
 
-    var service = CreateBlastService();
+    var service = CreateBlastService(timeout);
     string rid;
     try
     {
@@ -1153,11 +1156,14 @@ rootCmd.Subcommands.Add(blastStatusCmd);
 
 // --- blast-fetch ---
 var blastFetchCmd = new Command("blast-fetch", "Retrieve a finished NCBI BLAST report (Text format)");
+var blastFetchTimeoutOpt = new Option<int>("--timeout") { DefaultValueFactory = _ => 300, Description = "HTTP timeout in seconds (large hitlists can be slow)" };
 blastFetchCmd.Arguments.Add(blastRidArg);  // reuse the same Argument instance
+blastFetchCmd.Options.Add(blastFetchTimeoutOpt);
 blastFetchCmd.SetAction(async (parseResult, token) =>
 {
     var rid = parseResult.GetValue(blastRidArg)!;
-    var service = CreateBlastService();
+    var timeout = parseResult.GetValue(blastFetchTimeoutOpt);
+    var service = CreateBlastService(timeout);
 
     string report;
     try
@@ -1276,7 +1282,10 @@ rootCmd.Subcommands.Add(clinvarFetchCmd);
 // key) on top for ncbi, and wraps the same handler directly for the other databases.
 static ISequenceService? CreateService(string db) => ServiceFactory.Create(db, new HttpClientHandler());
 
-static IBlastService CreateBlastService() => ServiceFactory.CreateBlastService(new HttpClient());
+// Handler overload + explicit timeout (mirrors fetch-seq): BLAST endpoints are slow, and the
+// handler wrap gives submit the long-URL POST fallback (queries ride in the GET URL otherwise).
+static IBlastService CreateBlastService(int timeoutSec = 300) => ServiceFactory.CreateBlastService(
+    new HttpClientHandler(), TimeSpan.FromSeconds(Math.Max(1, timeoutSec)));
 
 // ClinVar also hits E-utilities — use the handler overload so it gets retry + NCBI_API_KEY too.
 static IClinVarService CreateClinVarService() => ServiceFactory.CreateClinVarService(new HttpClientHandler());

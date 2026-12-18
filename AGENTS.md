@@ -6,7 +6,7 @@
 
 ```bash
 dotnet build                         # 全量
-dotnet test                          # 278 xunit 测试
+dotnet test                          # 286 xunit 测试
 dotnet publish BraidKit.CLI -c Release -o dist  # AOT 原生单文件
 ```
 
@@ -33,13 +33,14 @@ Sequentia 已是 BraidKit 仓库内的实际文件（不再是符号链接）。
 
 ## NCBI 检索层加固（NcbiHttpHandler + 校验）
 
-实战中 BraidKit 的 NCBI 检索层踩过两类坑：(1) NCBI 限流（429）和临时服务器错误（5xx）无重试，一次失败全部丢失；(2) NCBI E-utilities 的过滤语义不可靠——物种过滤会泄漏（小麦 cDNA 冒充人类 mRNA）、accession 版本会错配。参考 gget virus（Anthropic VirBench 文章的确定性检索层）的做法，加了两个机制：
+实战中 BraidKit 的 NCBI 检索层踩过三类坑：(1) NCBI 限流（429）和临时服务器错误（5xx）无重试，一次失败全部丢失；(2) NCBI E-utilities 的过滤语义不可靠——物种过滤会泄漏（小麦 cDNA 冒充人类 mRNA）、accession 版本会错配；(3) 本机网络中间件对长 GET URL（>约 350 字符）做 TLS 重置，连接层失败用户无从定位（BK-9，2026-12 实测；BlastService 把整条 query 塞 GET URL，同样中招）。参考 gget virus（Anthropic VirBench 文章的确定性检索层）的做法，加了对应机制：
 
 **`NcbiHttpHandler`**（`DataSource/NcbiHttpHandler.cs`，`DelegatingHandler` 子类）：
 - **注入 `NCBI_API_KEY`**：从环境变量读（和 `BRAIDKIT_BLAST_EMAIL` 模式一致）。仅当 host 是 `eutils.ncbi.nlm.nih.gov` 时，在请求 URL 追加 `api_key=...` 参数。NCBI 用 query param 不是 header。提升限流从 3 req/s 到 10 req/s。
-- **指数退避重试**：对 429（限流）和 5xx（服务器错误）重试，最多 3 次，初始延迟 1s，倍数 2（1s→2s→4s）。4xx（除 429）不重试。参考 gget 的 `_retry_with_exponential_backoff`。
-- **装配方式**：`ServiceFactory.Create(db, handler)` / `CreateClinVarService(handler)` 的 handler 重载会为 NCBI 服务（NcbiService + ClinVarService）自动叠加 `NcbiHttpHandler`，其他服务直接用传入的 handler。CLI/MCP 调用方改用 handler 重载（传 `HttpClientHandler`/`SocketsHttpHandler`）。旧的 `Create(db, HttpClient)` 重载保留向后兼容，但 NCBI 分支会用自己的 client+handler（HttpClient 不支持运行时改 handler）。
-- **⚠️ timeout 必须经 `Create` 的 `timeout` 参数传入**（两个重载都支持，2026-06 第二轮实测教训）：NCBI 分支总是自建 client，调用方在自己 client 上设的 `Timeout` 对 NCBI 请求**无效**——曾导致 CLI `--timeout 900` 完全不生效（固定 100s 死）。存在但无效的参数比没有更危险。
+- **指数退避重试**：对 429（限流）、5xx（服务器错误）和连接层失败（`HttpRequestException`/`IOException`——中间件 TLS 重置的表象）重试，最多 3 次，初始延迟 1s，倍数 2（1s→2s→4s）。4xx（除 429）不重试。参考 gget 的 `_retry_with_exponential_backoff`。
+- **GET→POST 自动回退**（BK-9）：GET URL ≥ `PostFallbackUrlLength`（默认 300，低于实测死点 350、也低于 NCBI 官方"~500 改 POST"建议）时，query 参数原样移入 form-urlencoded body 重发；GET 在重试路上遇连接层失败也升级为 POST（把参数挪出 URL 正是官方 workaround）。NCBI 全端点支持 POST。每次尝试重建请求体（POST content 不可重发）。host 覆盖 `eutils` + `blast.ncbi.nlm.nih.gov`（api_key 仅 eutils 注入）。922 字符 esearch URL 实测经回退成功。
+- **装配方式**：`ServiceFactory.Create(db, handler)` / `CreateClinVarService(handler)` / `CreateBlastService(handler, timeout)` 的 handler 重载会为 NCBI 服务（NcbiService + ClinVarService + BlastService）自动叠加 `NcbiHttpHandler`，其他服务直接用传入的 handler。CLI/MCP 调用方改用 handler 重载（传 `HttpClientHandler`/`SocketsHttpHandler`）。旧的 `Create(db, HttpClient)` / `CreateBlastService(HttpClient)` 重载保留向后兼容，但 NCBI 分支会用自己的 client+handler（HttpClient 不支持运行时改 handler）——MCP 的 BLAST singleton（自带 5 分钟 timeout）继续走旧重载。
+- **⚠️ timeout 必须经 `Create` / `CreateBlastService` 的 `timeout` 参数传入**（重载都支持，2026-06 第二轮实测教训）：NCBI 分支总是自建 client，调用方在自己 client 上设的 `Timeout` 对 NCBI 请求**无效**——曾导致 CLI `--timeout 900` 完全不生效（固定 100s 死）。存在但无效的参数比没有更危险。CLI 侧 `blast-submit`/`blast-fetch` 现有 `--timeout`（默认 300s，与 fetch-seq 对齐，BK-7）。
 - **遵守 CBioPortal Timeout 事件确立的"不改共享 HttpClient 状态"原则**——用 `DelegatingHandler` 而非改 Timeout 等属性。
 
 **软校验 Warnings**（非阻塞，用户决定是否信任结果）：
@@ -108,7 +109,7 @@ NCBI BLAST 是**异步作业**：提交返回 RID → 轮询状态 → 就绪取
 
 - 接口 `IBlastService`（`DataSource/IBlastService.cs`）：`SubmitAsync → RID`、`GetStatusAsync → BlastStatus`、`FetchAsync → Text 报告原文`
 - 实现单一端点 `https://blast.ncbi.nlm.nih.gov/Blast.cgi`，由 `CMD=Put|Get` 驱动
-- 构造通过 `ServiceFactory.CreateBlastService(http)`（**不**在 `KnownDatabases` / `Create(db,...)` switch 里——BLAST 不是"按 ID 取序列"）
+- 构造通过 `ServiceFactory.CreateBlastService(http)`（handler 重载 `(handler, timeout)` 供 CLI 用，会叠加 `NcbiHttpHandler`——submit 把整条 query 放 GET URL，需要 BK-9 的 POST 回退保护；MCP singleton 继续用 HttpClient 重载）（**不**在 `KnownDatabases` / `Create(db,...)` switch 里——BLAST 不是"按 ID 取序列"）
 - HttpClient 生命周期同其他服务（CLI per-call、MCP singleton）
 
 **关键设计：无状态 + RID 是调用方状态**。`BlastService` 不缓存 RID、不做服务端节流、不做轮询。这是刻意的——让 AI Agent 拿到 RID 后能去干别的事，过一会（甚至换进程/跨上下文压缩）再来 status/fetch。
@@ -213,7 +214,7 @@ CLI/MCP 参数：`--simple`（回退）、`--min-anchor`（默认 16，越小越
 ## 测试
 
 - xunit，单项目 `BraidKit.Tests/`
-- 278 测试，全部 fast（无真实网络依赖；ClinVar/Ensembl/AnnotResolver 用 mock HTTP，其余纯结构）
+- 286 测试，全部 fast（无真实网络依赖；ClinVar/Ensembl/AnnotResolver/NcbiHttpHandler 用 mock HTTP，其余纯结构）
 - 覆盖所有分析器 + 数据源 + IO + Sequentia 算法
 
 ## Gitignore 注意事项

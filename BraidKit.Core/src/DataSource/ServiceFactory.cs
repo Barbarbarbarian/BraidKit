@@ -78,6 +78,19 @@ public static class ServiceFactory
     public static IBlastService CreateBlastService(HttpClient http) => new BlastService(http);
 
     /// <summary>
+    /// Construct the BLAST client from a handler with an explicit timeout. The handler is wrapped
+    /// with <see cref="NcbiHttpHandler"/>: submit puts whole query sequences in the GET URL, so
+    /// BLAST needs the long-URL GET→POST fallback and connection-reset retry just as much as
+    /// E-utilities does (BK-9). <paramref name="timeout"/> is applied to the constructed client —
+    /// without it a fresh <see cref="HttpClient"/> silently reverts to the default 100 s, which is
+    /// how a caller-supplied <c>--timeout</c> can end up ignored (the CBioPortal Timeout lesson).
+    /// Prefer this overload from the CLI; MCP keeps its shared-singleton overload.
+    /// </summary>
+    public static IBlastService CreateBlastService(HttpMessageHandler handler, TimeSpan? timeout = null) =>
+        new BlastService(MakeClient(
+            new NcbiHttpHandler(Environment.GetEnvironmentVariable("NCBI_API_KEY") ?? "", handler), timeout));
+
+    /// <summary>
     /// Construct the ClinVar client. Like BLAST, ClinVar does not fit <c>ISequenceService</c>: it
     /// returns variant interpretations (clinical significance / conditions / coordinates), not
     /// fetchable sequences, and is the natural complement to <c>validate-mutation</c>. Exposed here
