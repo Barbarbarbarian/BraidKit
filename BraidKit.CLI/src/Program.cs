@@ -94,11 +94,13 @@ var fetchIdArg = new Argument<string>("id") { Description = "Accession ID (e.g. 
 var fetchDirArg = new Argument<string>("output-dir") { Description = "Directory to save FASTA file" };
 var fetchTimeoutOpt = new Option<int>("--timeout") { DefaultValueFactory = _ => 300, Description = "HTTP timeout in seconds (large chromosomes need more than the 100s default)" };
 var fetchRegionOpt = new Option<string?>("--region") { Description = "Sub-region to fetch, 1-based inclusive (e.g. 1-2000000). Strongly recommended for whole chromosomes" };
+var fetchFormatOpt = new Option<string>("--format") { DefaultValueFactory = _ => "fasta", Description = "Output format: fasta (default) or genbank (annotated flatfile with FEATURES — database must be ncbi)" };
 fetchCmd.Arguments.Add(fetchDbArg);
 fetchCmd.Arguments.Add(fetchIdArg);
 fetchCmd.Arguments.Add(fetchDirArg);
 fetchCmd.Options.Add(fetchTimeoutOpt);
 fetchCmd.Options.Add(fetchRegionOpt);
+fetchCmd.Options.Add(fetchFormatOpt);
 fetchCmd.SetAction(async (parseResult, token) =>
 {
     var db = parseResult.GetValue(fetchDbArg)!;
@@ -106,6 +108,7 @@ fetchCmd.SetAction(async (parseResult, token) =>
     var dir = parseResult.GetValue(fetchDirArg)!;
     var timeout = parseResult.GetValue(fetchTimeoutOpt);
     var regionStr = parseResult.GetValue(fetchRegionOpt);
+    var format = parseResult.GetValue(fetchFormatOpt)!.ToLowerInvariant();
 
     // Parse --region as start-stop (1-based inclusive). Reject garbage early with a
     // targeted message instead of a cryptic downstream failure.
@@ -137,6 +140,56 @@ fetchCmd.SetAction(async (parseResult, token) =>
     if (!Directory.Exists(dir))
     {
         Console.Error.WriteLine($"Directory not found: {dir}");
+        return;
+    }
+
+    if (format is not ("fasta" or "genbank"))
+    {
+        Console.Error.WriteLine($"Error: unsupported --format \"{format}\". Supported: fasta, genbank.");
+        return;
+    }
+    if (format == "genbank" && !db.Equals("ncbi", StringComparison.OrdinalIgnoreCase))
+    {
+        Console.Error.WriteLine("Error: --format genbank requires database=ncbi (Ensembl/UniProt have no GenBank flatfile).");
+        return;
+    }
+
+    if (format == "genbank")
+    {
+        // Annotated flatfile: FEATURES with /product, /translation... — raw text, not a SeqRecord,
+        // so it skips the FASTA record pipeline entirely (BK-8). Region maps to efetch's native
+        // seq_start/seq_stop like the FASTA path.
+        string gbText;
+        try
+        {
+            var ncbi = ServiceFactory.CreateNcbiService(new HttpClientHandler(),
+                TimeSpan.FromSeconds(Math.Max(1, timeout)));
+            gbText = await ncbi.FetchGenBankTextAsync(id,
+                new FetchOptions { Start = regionStart, Stop = regionStop });
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ErrorResult.FromNetworkException(ex));
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(gbText))
+        {
+            Console.Error.WriteLine($"Record not found: {id}");
+            return;
+        }
+        // Every GenBank flatfile starts with LOCUS. NCBI reports unknown ids as an HTTP 200
+        // error page ("Failed to understand id") — same class of trap the FASTA path's
+        // header-line check guards against; never save that as a .gb file.
+        if (!gbText.TrimStart().StartsWith("LOCUS", StringComparison.Ordinal))
+        {
+            Console.Error.WriteLine($"NCBI did not return a GenBank flatfile for {id} (unknown id or server error).");
+            return;
+        }
+
+        var gbPath = Path.Combine(dir, $"{SanitizeFilename(id)}.gb");
+        await File.WriteAllTextAsync(gbPath, gbText);
+        Console.WriteLine($"Saved: {gbPath} ({gbText.Length:N0} chars)");
         return;
     }
 

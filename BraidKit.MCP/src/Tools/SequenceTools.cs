@@ -82,10 +82,27 @@ internal class SequenceTools
         }
     }
 
+    // Typed NCBI service for GenBank flatfile fetch (fetch format=genbank) — the annotated text
+    // doesn't fit ISequenceService's SeqRecord shape. Shares the pooled handler; stacks
+    // NcbiHttpHandler via the factory like every other NCBI path.
+    private static NcbiService _ncbi = null!;
+
+    private static NcbiService Ncbi => _ncbi is null
+        ? _ncbi = ServiceFactory.CreateNcbiService(_handler)
+        : _ncbi;
+
     [McpServerTool]
-    [Description("按 accession 编号下载序列，保存为 FASTA 文件。")]
-    public async Task<string> FetchSequence(string database, string id, string outputDir)
+    [Description("按 accession 编号下载序列，保存为 FASTA 文件；format=genbank 时保存 NCBI 注释 flatfile（含 FEATURES /product 与 /translation，仅 ncbi 库）。")]
+    public async Task<string> FetchSequence(
+        string database, string id, string outputDir,
+        [Description("输出格式：fasta（默认）或 genbank（注释 flatfile，仅 ncbi）")] string format = "fasta")
     {
+        var fmt = format.ToLowerInvariant();
+        if (fmt is not ("fasta" or "genbank"))
+            return $"不支持的格式: {format}。支持: fasta, genbank";
+        if (fmt == "genbank" && !database.Equals("ncbi", StringComparison.OrdinalIgnoreCase))
+            return "genbank 格式仅支持 ncbi 库（Ensembl/UniProt 无 GenBank flatfile）。";
+
         if (!_services.TryGetValue(database.ToLowerInvariant(), out var service))
             return $"不支持的数据库: {database}。支持: {string.Join(", ", _services.Keys)}";
         if (!Directory.Exists(outputDir))
@@ -93,6 +110,22 @@ internal class SequenceTools
 
         try
         {
+            if (fmt == "genbank")
+            {
+                var gbText = await Ncbi.FetchGenBankTextAsync(id);
+                if (string.IsNullOrWhiteSpace(gbText))
+                    return $"未找到记录: {id}";
+                // Every GenBank flatfile starts with LOCUS; NCBI reports unknown ids as an
+                // HTTP 200 error page ("Failed to understand id") — never save that as .gb.
+                if (!gbText.TrimStart().StartsWith("LOCUS", StringComparison.Ordinal))
+                    return $"NCBI 未返回 GenBank flatfile（id 未知或服务端错误）: {id}";
+
+                var gbPath = Path.Combine(outputDir, $"{SanitizeFilename(id)}.gb");
+                await File.WriteAllTextAsync(gbPath, gbText);
+                return McpOutput.Truncate(string.Join("\n",
+                    $"已保存: {gbPath} ({gbText.Length:N0} chars)",
+                    "提示: flatfile 含 FEATURES 注释（gene/CDS/product/translation），可用 --region 在 CLI 端做区间抓取"));
+            }
             var record = await service.FetchSequenceAsync(id);
             if (record is null || record.Sequence is null)
                 return $"未找到序列: {id}";

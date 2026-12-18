@@ -303,6 +303,67 @@ public class NcbiServiceTests
         Assert.NotNull(rec);
         Assert.Empty(rec!.Warnings);
     }
+
+    [Fact]
+    public async Task FetchGenBankText_Builds_Gb_Rettype_Url()
+    {
+        // fetch-seq --format genbank (BK-8): the flatfile fetch must request rettype=gb with
+        // retmode=text, and return the raw body verbatim (no FASTA line-stitching).
+        Uri? seen = null;
+        var http = new HttpClient(new StubHandler(uri =>
+        {
+            seen = uri;
+            return (HttpStatusCode.OK, "LOCUS       MGBC000147\nFEATURES\n");
+        }));
+        var svc = new NcbiService(http);
+
+        var text = await svc.FetchGenBankTextAsync("MGBC000147");
+
+        Assert.NotNull(seen);
+        Assert.Contains("efetch.fcgi", seen!.AbsoluteUri);
+        Assert.Contains("rettype=gb", seen.AbsoluteUri);
+        Assert.Contains("retmode=text", seen.AbsoluteUri);
+        Assert.Contains("id=MGBC000147", seen.AbsoluteUri);
+        Assert.StartsWith("LOCUS", text);
+    }
+
+    [Fact]
+    public async Task FetchGenBankText_Region_Maps_To_SeqStartStop()
+    {
+        // The --region flag must reach the gb fetch the same way it reaches FASTA fetches —
+        // efetch's native seq_start/seq_stop (1-based inclusive).
+        Uri? seen = null;
+        var http = new HttpClient(new StubHandler(uri =>
+        {
+            seen = uri;
+            return (HttpStatusCode.OK, "LOCUS\n");
+        }));
+        var svc = new NcbiService(http);
+
+        await svc.FetchGenBankTextAsync("MGBC000147", new FetchOptions { Start = 101, Stop = 500 });
+
+        Assert.NotNull(seen);
+        Assert.Contains("seq_start=101", seen!.AbsoluteUri);
+        Assert.Contains("seq_stop=500", seen.AbsoluteUri);
+    }
+
+    [Fact]
+    public async Task FetchGenBankText_No_Region_Omits_StartStop()
+    {
+        Uri? seen = null;
+        var http = new HttpClient(new StubHandler(uri =>
+        {
+            seen = uri;
+            return (HttpStatusCode.OK, "LOCUS\n");
+        }));
+        var svc = new NcbiService(http);
+
+        await svc.FetchGenBankTextAsync("MGBC000147");
+
+        Assert.NotNull(seen);
+        Assert.DoesNotContain("seq_start", seen!.AbsoluteUri);
+        Assert.DoesNotContain("seq_stop", seen!.AbsoluteUri);
+    }
 }
 
 public class CBioPortalServiceTests

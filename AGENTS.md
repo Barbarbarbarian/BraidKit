@@ -6,7 +6,7 @@
 
 ```bash
 dotnet build                         # 全量
-dotnet test                          # 286 xunit 测试
+dotnet test                          # 289 xunit 测试
 dotnet publish BraidKit.CLI -c Release -o dist  # AOT 原生单文件
 ```
 
@@ -26,6 +26,7 @@ Sequentia 已是 BraidKit 仓库内的实际文件（不再是符号链接）。
 - 所有分析器是 `static class`，公共方法返回 `string`（markdown 输出）
 - 数据源服务（NCBI/Ensembl/UniProt/cBioPortal）通过 `ServiceFactory.Create(db, http)` 统一构造，CLI 和 MCP 共享
 - `ISequenceService.FetchSequenceAsync(id, FetchOptions?)` 支持区间抓取（1-based 含端）；NCBI 走 efetch `seq_start/seq_stop`，Ensembl 走 `start/end`，UniProt/cBioPortal 对区间请求抛 `NotSupportedException`（不静默忽略）。`fetch-seq --region 1-2000000` 让 100Mb+ 染色体可分块取（171Mb 全量会超时，区间 100kb 只要 2 秒）
+- `fetch-seq --format genbank`（BK-8）：取 NCBI 注释 flatfile（rettype=gb，含 FEATURES `/product`/`/translation`），存 `<id>.gb` 原文。走 `ServiceFactory.CreateNcbiService`（类型化工厂——注释文本不 fit `ISequenceService` 的 SeqRecord 形状）；`--region` 同样映射 seq_start/seq_stop。**必须校验响应以 `LOCUS` 开头**：NCBI 对未知 id 返回 HTTP 200 的错误页（"Failed to understand id"），不校验会把错误页存成 .gb（FASTA 路径的 `>` 头校验同构）。Ensembl/UniProt 无此格式，前置报错
 - **Ensembl REST 没有自由文本搜索**（`/api/search` 404——端点不存在，2026-06 实测）。`SearchAsync` 用 `/lookup/symbol/:species/:symbol`：物种来自 `--organism` 或 query 内联拉丁双名（`OrganismFilter.TryExtract`），query 剩余部分必须是单个 gene symbol；否则抛带指引的 `InvalidOperationException`。未知 symbol/species 的 404/400 返回空结果，不是异常
 - `NcbiService.SearchAsync` 自动识别 query 里的拉丁双名（如 "Felis catus whole genome"）→ 自动加 `[Organism]` 过滤并把双名从关键词移除（防 82k 噪声结果），通过 `SeqSearchResult.Warnings` 提示"Auto-applied organism filter"
 - `annot ncbi <nucleotide-id>`：`AnnotResolver` 从 GenBank flatfile 提取 GeneID → UniProt `xref:GeneID-N` 精确查询，空则回退 `gene:X AND organism_name:"Y"`（注意：`organism:` 前缀会 400，必须 `organism_name:`）。0 命中→友好错误；多命中→列候选；候选物种与源记录完全不重叠时警告 namesake 陷阱（gene 名跨物种复用，如 VP2）。**GenBank flatfile 的 ORGANISM 行有 2 空格缩进**——正则必须 `^\s*ORGANISM`
@@ -214,7 +215,7 @@ CLI/MCP 参数：`--simple`（回退）、`--min-anchor`（默认 16，越小越
 ## 测试
 
 - xunit，单项目 `BraidKit.Tests/`
-- 286 测试，全部 fast（无真实网络依赖；ClinVar/Ensembl/AnnotResolver/NcbiHttpHandler 用 mock HTTP，其余纯结构）
+- 289 测试，全部 fast（无真实网络依赖；ClinVar/Ensembl/AnnotResolver/NcbiHttpHandler 用 mock HTTP，其余纯结构）
 - 覆盖所有分析器 + 数据源 + IO + Sequentia 算法
 
 ## Gitignore 注意事项

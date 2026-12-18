@@ -277,10 +277,12 @@ public sealed class NcbiService : ISequenceService
     }
 
     /// <summary>
-    /// Fetch the full GenBank flatfile (rettype=gb) for a nucleotide accession. Used by the
-    /// annot pipeline to extract gene/organism/GeneID features for UniProt cross-referencing.
+    /// Fetch the GenBank flatfile (rettype=gb) for a nucleotide accession — the annotated record
+    /// with FEATURES, /product and /translation qualifiers. Used by the annot pipeline (feature
+    /// extraction) and by <c>fetch-seq --format genbank</c> (BK-8). <paramref name="options"/>
+    /// narrows to a sub-region via efetch's native seq_start/seq_stop, same as FASTA fetches.
     /// </summary>
-    public async Task<string> FetchGenBankTextAsync(string id)
+    public async Task<string> FetchGenBankTextAsync(string id, FetchOptions? options = null)
     {
         var queryParams = new Dictionary<string, string>
         {
@@ -289,6 +291,12 @@ public sealed class NcbiService : ISequenceService
             ["rettype"] = "gb",
             ["retmode"] = "text",
         };
+        if (options is { HasRegion: true })
+        {
+            queryParams["seq_start"] = (options.Start ?? 1).ToString();
+            if (options.Stop is not null)
+                queryParams["seq_stop"] = options.Stop.Value.ToString();
+        }
         var url = UrlBuilder.Build(EFetchUrl, queryParams);
         return await _http.GetStringAsync(url);
     }

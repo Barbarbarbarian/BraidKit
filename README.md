@@ -171,7 +171,7 @@ MCP Server 暴露全部工具 + Claude Skill 模板([SkillTemplate/](SkillTempla
 | | `wavelet` | 小波多分辨率分析 |
 | | `run-length` | 同聚物游程 |
 | **数据获取** | `search-seq` | 搜索 NCBI/Ensembl/UniProt/cBioPortal；拉丁学名自动物种过滤 |
-| | `fetch-seq` | 下载序列(FASTA) `--region` 区间 `--timeout`（大染色体可分块取）|
+| | `fetch-seq` | 下载序列(FASTA) `--region` 区间 `--timeout`；`--format genbank` 取 NCBI 注释 flatfile（FEATURES//product//translation，仅 ncbi）|
 | | `annot` | UniProt 注释查询；`annot ncbi <acc>` 从 GenBank 核酸自动定位对应蛋白 |
 | | `databases` | 列出支持的在线数据库 |
 | **BLAST** | `blast-submit` | 提交 NCBI BLAST 查询，返回 RID（异步作业） |

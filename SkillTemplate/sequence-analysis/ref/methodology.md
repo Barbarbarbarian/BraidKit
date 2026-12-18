@@ -182,7 +182,9 @@ UniProt 搜索默认加 `reviewed:true`（仅 Swiss-Prot 人工审核），减�
 - **日期**: 2026-06-14
 - **可信度**: 确定（NCBI 文档）
 
-`search-seq`/`fetch-seq`/`clinvar-search`/BLAST 轮询都走 NCBI E-utilities。无 API key 限速 3 req/s，超限触发 429。ClinVar 已对 429 抛清晰异常（提示设 NCBI API key 提升到 10 req/s）。批量操作注意节流。
+`search-seq`/`fetch-seq`/`clinvar-search`/BLAST 轮询都走 NCBI E-utilities。无 API key 限速 3 req/s，超限触发 429。ClinVar 已对 429 抛清晰异常（提示设 NCBI API key 提升到 10 req/s）。批量操作注意节流。传输层已内置长 URL 自动 POST 回退与连接层失败重试（BK-9，2026-12）：复杂 esearch term 不必为 URL 长度手工拆分。
+
+**取注释而非纯序列时**：`fetch-seq --format genbank`（仅 ncbi）直接返回含 FEATURES `/product`/`/translation` 的 flatfile，不必绕开工具自行 curl efetch（BK-8）。
 
 ---
 

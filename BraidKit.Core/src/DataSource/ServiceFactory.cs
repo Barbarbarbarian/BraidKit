@@ -69,6 +69,16 @@ public static class ServiceFactory
     }
 
     /// <summary>
+    /// Typed <see cref="NcbiService"/> constructor for NCBI-specific surfaces that don't fit
+    /// <see cref="ISequenceService"/> — e.g. GenBank flatfile fetch (<c>fetch-seq --format
+    /// genbank</c>, BK-8), which returns annotated text rather than a <see cref="SeqRecord"/>.
+    /// Stacks <see cref="NcbiHttpHandler"/> exactly like the <c>ncbi</c> arm of
+    /// <see cref="Create(string,HttpMessageHandler,TimeSpan?)"/>.
+    /// </summary>
+    public static NcbiService CreateNcbiService(HttpMessageHandler handler, TimeSpan? timeout = null) =>
+        new(MakeClient(new NcbiHttpHandler(Environment.GetEnvironmentVariable("NCBI_API_KEY") ?? "", handler), timeout));
+
+    /// <summary>
     /// Construct the BLAST client (NCBI Common URL API). BLAST is intentionally NOT in
     /// <see cref="Create(string,HttpClient)"/> / <see cref="KnownDatabases"/>: those gate the
     /// <c>ISequenceService</c> search/fetch surface, and BLAST's submit→poll→fetch model does not fit
