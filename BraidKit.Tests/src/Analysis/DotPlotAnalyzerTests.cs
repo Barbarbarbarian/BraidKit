@@ -33,12 +33,14 @@ public class DotPlotAnalyzerTests : IDisposable
         return path;
     }
 
-    /// <summary>Deterministic pseudo-random sequence of A/C/G/T (xorshift32).</summary>
+    /// <summary>Deterministic pseudo-random sequence of A/C/G/T (xorshift32). The warm-up round
+    /// decorrelates adjacent seeds — a bare `seed | 1` made 22 and 23 produce identical streams.</summary>
     private static string Noise(int length, uint seed = 0x2545F491u)
     {
         var chars = new char[length];
         var bases = "ACGT";
-        uint state = seed | 1u;
+        uint state = seed == 0 ? 0x9E3779B9u : seed;
+        state ^= state << 13; state ^= state >> 17; state ^= state << 5; // warm-up
         for (var i = 0; i < length; i++)
         {
             state ^= state << 13; state ^= state >> 17; state ^= state << 5;
@@ -47,13 +49,20 @@ public class DotPlotAnalyzerTests : IDisposable
         return new string(chars);
     }
 
-    /// <summary>Two ~78%-identical blocks (mutate roughly every 4th base).</summary>
+    /// <summary>
+    /// Two ~75%-identical blocks: mutate a random ~25% of positions. The randomness matters —
+    /// periodic mutation (every 4th base) starves exact-k-mer seeds by construction (no run of 8
+    /// matches survives), while real divergence leaves intact k-mers for the seed index to find.
+    /// </summary>
     private static (string Tr, string Vr) DivergedPair(int length)
     {
         var tr = Noise(length, seed: 0x1234567u);
         var vr = tr.ToCharArray();
-        for (var i = 3; i < length; i += 4)
+        uint state = 0xDEADBEEFu;
+        for (var i = 0; i < length; i++)
         {
+            state ^= state << 13; state ^= state >> 17; state ^= state << 5;
+            if ((state & 3) != 0) continue; // mutate ~1 in 4 positions, randomly placed
             vr[i] = vr[i] switch { 'A' => 'G', 'G' => 'C', 'C' => 'T', _ => 'A' };
         }
         return (tr, new string(vr));
@@ -130,12 +139,84 @@ public class DotPlotAnalyzerTests : IDisposable
         Assert.Contains("lowering", report);
     }
 
+    [Fact]
+    public void Pairs_LargeInput_CompletesAndFindsPair()
+    {
+        // BK-10 regression: the brute-force matrix overflowed int past ~460 kb (7.9e9 cells at
+        // w=60/s=10) and 442 kb already took 20+ minutes. The seed index must handle ~500 kb in
+        // seconds and still find the diverged pair.
+        var (tr, vr) = DivergedPair(500);
+        var seq = Noise(200_000, 21) + tr + Noise(300_000, 22) + vr + Noise(200_000, 23);
+        var path = WriteFasta("big.fasta", seq);
+
+        var report = DotPlotAnalyzer.Analyze(path, windowSize: 60, stepSize: 10, format: "pairs",
+            minSimilarity: 0.7, topN: 5);
+
+        var rows = ParseRows(report);
+        Assert.NotEmpty(rows);
+        var best = rows[0];
+        Assert.InRange(best.PosA, 200_000, 200_600);
+        Assert.InRange(best.PosB, 500_500, 501_100);
+    }
+
+    [Fact]
+    public void Pairs_TooLowSimForSize_FailsFastWithGuidance()
+    {
+        // Seeds cannot see ~0.3-identity pairs (no intact k-mers survive); on a large input the
+        // engine must refuse with guidance instead of grinding blind for tens of seconds.
+        var path = WriteFasta("big2.fasta", Noise(300_000, 31));
+
+        var report = DotPlotAnalyzer.Analyze(path, windowSize: 60, stepSize: 10, format: "pairs",
+            minSimilarity: 0.3);
+
+        Assert.Contains("Error:", report);
+        Assert.Contains("min-sim", report);
+    }
+
+    [Fact]
+    public void Pairs_LowSimilarity_SmallInput_UsesBruteFallback()
+    {
+        // The exact all-pairs scan remains reachable for faint pairs on small inputs (~0.5
+        // identity with min-sim 0.3 rides the brute-force fallback, not the seed index).
+        var tr = Noise(200, 51);
+        var vrArr = tr.ToCharArray();
+        uint state = 0xC0FFEEu;
+        for (var i = 0; i < vrArr.Length; i++)
+        {
+            state ^= state << 13; state ^= state >> 17; state ^= state << 5;
+            if ((state & 1) != 0) continue; // mutate ~half the positions → ~0.5 identity
+            vrArr[i] = vrArr[i] switch { 'A' => 'G', 'G' => 'C', 'C' => 'T', _ => 'A' };
+        }
+        var seq = Noise(300, 52) + tr + Noise(370, 53) + new string(vrArr) + Noise(300, 54);
+        var path = WriteFasta("faint.fasta", seq);
+
+        var report = DotPlotAnalyzer.Analyze(path, windowSize: 50, stepSize: 10, format: "pairs",
+            minSimilarity: 0.3);
+
+        var rows = ParseRows(report);
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r => Assert.True(r.Sim >= 0.3));
+    }
+
+    [Fact]
+    public void Ascii_HugeInput_RefusedWithGuidance()
+    {
+        // ascii/data materialize the full matrix — same BK-10 overflow, guarded with guidance
+        // instead of an OverflowException.
+        var path = WriteFasta("big3.fasta", Noise(500_000, 61));
+
+        var report = DotPlotAnalyzer.Analyze(path, windowSize: 60, stepSize: 10, format: "ascii");
+
+        Assert.Contains("too large", report);
+        Assert.Contains("--format pairs", report);
+    }
+
     // ── test seams ──
 
     private sealed record PairRow(int PosA, int PosB, double Sim);
 
     // \r? — AppendLine emits \r\n on Windows and $ alone would not match the trailing \r.
-    private static readonly Regex RowRegex = new(@"^\s+\d+\s+(\d[\d,]*)-(\d[\d,]*)\s+(\d[\d,]*)-(\d[\d,]*)\s+(0\.\d+)\r?$",
+    private static readonly Regex RowRegex = new(@"^\s+\d+\s+(\d[\d,]*)-(\d[\d,]*)\s+(\d[\d,]*)-(\d[\d,]*)\s+(\d\.\d+)\r?$",
         RegexOptions.Multiline);
 
     private static List<PairRow> ParseRows(string report) =>

@@ -6,7 +6,7 @@
 
 ```bash
 dotnet build                         # 全量
-dotnet test                          # 302 xunit 测试
+dotnet test                          # 306 xunit 测试
 dotnet publish BraidKit.CLI -c Release -o dist  # AOT 原生单文件
 ```
 
@@ -191,7 +191,10 @@ CLI/MCP 参数：`--simple`（回退）、`--min-anchor`（默认 16，越小越
 
 - **两个必须过滤的构造伪影**：(1) N-vs-N 完全匹配——每个 spacer 自身就是完美重复家族，repeats 丢弃任何 occurrence 触碰 spacer 的重复（并披露过滤计数；真实数据实测 30kb 噬菌体双 contig 过滤 16 个）；dot-plot pairs 跳过触碰 spacer 的窗口。(2) 共享的 contig 边缘 k-mer 会延伸进 spacer——同上被覆盖。代价是擦边真实重复也被丢，spacer 取 150 就是为了给真实重复留出完整居中的空间。
 - **蛋白输入直接拒绝**（抛错转友好错误）：N 间隔对蛋白是 Asn 串，会静默毒化所有匹配。
-- **dot-plot `-f pairs`**（BK-6）：ASCII 矩阵 window=50/step=10 下 diverged 重复对（DGR TR/VR ~0.78）淹没在背景散点里——pairs 直列 top-N 非重叠高相似窗口对（坐标+identity）。排除：自比较的对角线带（|Δpos|<window）与镜像三角、**末端截断窗口**（序列尾巴上被截断的窗口只剩几个碱基参与比较，相似度是纯噪声）、join 的 spacer 窗口。贪心非重叠：一个窗口区域在 A/B 两侧各至多出现一次。`--min-sim` 默认 0.5（diverged 重复 ~0.7-0.8，随机 DNA 0.25-0.4）；cells 平方复杂度继承 dot-plot 本身，大输入靠 step 控制。
+- **dot-plot `-f pairs`**（BK-6）：ASCII 矩阵 window=50/step=10 下 diverged 重复对（DGR TR/VR ~0.78）淹没在背景散点里——pairs 直列 top-N 非重叠高相似窗口对（坐标+identity）。排除：自比较的对角线带（|Δpos|<window）与镜像三角、**末端截断窗口**（序列尾巴上被截断的窗口只剩几个碱基参与比较，相似度是纯噪声）、join 的 spacer 窗口。贪心非重叠：一个窗口区域在 A/B 两侧各至多出现一次。`--min-sim` 默认 0.5（diverged 重复 ~0.7-0.8，随机 DNA 0.25-0.4）。
+- **pairs 引擎是种子索引（`Analysis/WindowPairFinder.cs`，BK-10）不是全对全**：初版全对全枚举在 ~460kb 溢出 int（88,820 窗口平方 7.9e9）、442kb 就 20 分钟+。现在 k-mer 精确种子（k 按 min-sim 自适应 7-10）预筛候选对 → 只对候选算精确窗口 identity → 排序贪心不变。**identity 数值精确、边缘对可能漏检**（种子预筛是过滤器）；实测 888,257bp 全对全自比较 8.7 秒。两个守卫快速报错而非盲跑：工作量预算（背景碰撞量）与灵敏度（真对种子期望检出 < 0.2）——`--min-sim < 0.55` 且输入 ≤4M 窗口对时自动回退**精确暴力**（小输入上弱相似对狩猎仍可用）；高频种子跳过（BLAST common-word 遮蔽同款）；进度走 `ProgressWriter`（stderr）。
+- **周期性突变是精确种子的天然盲区**：每 4 位改一个的"75% identity"构造里没有任何完整 8-mer——测试构造 diverged 对必须用**随机**突变位（真实 DGR 突变也是随机的，种子打得中）。
+- **ascii/data 格式保留全矩阵守卫**（>20M cells 报错并指向 pairs/加大 step）——Sequentia `DotPlot.Compute` 的 `rows*cols` int 溢出与 O(n²) 内存是其固有代价，没修 Sequentia（需跨 BinToolkit 仓库），守卫在分析器层拦截。
 - **自比较 + join 时 `joinB = joinA`**——曾漏设导致 B 侧坐标不映射、spacer 过滤不对称（测试抓出）。两个 join 分支（fileB 有无）都要覆盖。
 
 ## annot（UniProt 功能注释查询）
@@ -224,7 +227,7 @@ CLI/MCP 参数：`--simple`（回退）、`--min-anchor`（默认 16，越小越
 ## 测试
 
 - xunit，单项目 `BraidKit.Tests/`
-- 302 测试，全部 fast（无真实网络依赖；ClinVar/Ensembl/AnnotResolver/NcbiHttpHandler 用 mock HTTP，其余纯结构）
+- 306 测试，全部 fast（无真实网络依赖；ClinVar/Ensembl/AnnotResolver/NcbiHttpHandler 用 mock HTTP，其余纯结构）
 - 覆盖所有分析器 + 数据源 + IO + Sequentia 算法
 
 ## Gitignore 注意事项

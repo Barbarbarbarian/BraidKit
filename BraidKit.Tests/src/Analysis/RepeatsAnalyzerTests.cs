@@ -60,7 +60,9 @@ public class RepeatsAnalyzerTests : IDisposable
 
         var joined = RepeatsAnalyzer.Analyze(path, minLength: 30, join: true);
 
-        Assert.Contains("Spacer-derived repeats filtered:", joined);
+        // Both the footer ("Spacer-derived repeats filtered: N") and the empty-result early
+        // exit ("(N spacer-derived repeat(s) filtered out.)") count as disclosure.
+        Assert.Contains("pacer-derived", joined);
         Assert.DoesNotContain("NNNNNN", joined); // no all-N preview rows
     }
 
@@ -76,12 +78,14 @@ public class RepeatsAnalyzerTests : IDisposable
         Assert.Contains("nucleotide", joined);
     }
 
-    /// <summary>Deterministic pseudo-random filler (xorshift32): no internal repeats long enough to matter.</summary>
+    /// <summary>Deterministic pseudo-random filler (xorshift32): no internal repeats long enough to
+    /// matter. Warm-up round decorrelates adjacent seeds (bare `seed | 1` made 2 and 3 collide).</summary>
     private static string Filler(int length, uint seed = 0x2F6E2B1u)
     {
         var chars = new char[length];
-        uint state = seed | 1u;
+        uint state = seed == 0 ? 0x9E3779B9u : seed;
         var bases = "ACGT";
+        state ^= state << 13; state ^= state >> 17; state ^= state << 5; // warm-up
         for (var i = 0; i < length; i++)
         {
             state ^= state << 13; state ^= state >> 17; state ^= state << 5;

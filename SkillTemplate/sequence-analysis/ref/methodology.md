@@ -215,7 +215,7 @@ UniProt 搜索默认加 `reviewed:true`（仅 Swiss-Prot 人工审核），减�
 
 **对策**:
 - 跨 contig 精确重复：`repeats --join`（150N 拼接，occurrence 标注 `contig:pos`；spacer 衍生伪影自动过滤并披露计数）。
-- diverged 重复对定位：`dot-plot -f pairs`（top-N 非重叠高相似窗口对，坐标+identity；`--min-sim` 默认 0.5，diverged 重复 ~0.7-0.8、随机 DNA 0.25-0.4）。两者可叠加（`--join` + `-f pairs` 找跨 contig diverged 对）。
+- diverged 重复对定位：`dot-plot -f pairs`（top-N 非重叠高相似窗口对，坐标+identity；`--min-sim` 默认 0.5，diverged 重复 ~0.7-0.8、随机 DNA 0.25-0.4）。种子索引驱动，全基因组/大 contig（Mb 级）秒级可用——边缘对可能漏检（预筛性质），identity 数值精确。`--min-sim < 0.55` 的弱相似对狩猎仅小输入可用（自动暴力回退）。两者可叠加（`--join` + `-f pairs` 找跨 contig diverged 对）。
 - 边界：这些是**定位**工具——给出候选坐标后，残基级确认用 `seq-align`。
 
 ---
