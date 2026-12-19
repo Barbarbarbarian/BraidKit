@@ -144,16 +144,17 @@ MCP Server 暴露全部工具 + Claude Skill 模板([SkillTemplate/](SkillTempla
 | | `clinvar-fetch` | 按 ClinVar UID 取单条变异详情 |
 | | `seq-diff` | 两序列差异检测：默认锚点对齐(indel 容忍)`--simple`回退逐位置 `--translate` |
 | | `seq-align` | Smith-Waterman 最优局部比对(远程同源判定，BLOSUM62 时含 bit score/E value)`--max-hsp` 多域架构比对 |
+| | `msa` | star 比对保守谱(中心 vs 参照面板，逐位点残基分布/不变位点统计) |
 | | `dot-plot` | 点阵图 2D 相似性矩阵(自比较或两序列) |
 | | `locate` | 氨基酸位置 → DNA 坐标映射 |
-| **翻译** | `translate` | DNA→蛋白翻译 `--table 1\|2` `--cds` |
+| **翻译** | `translate` | DNA→蛋白翻译 `--table N` `--cds`；`--code-file` 变长密码子表（混合 3/4-mer 假设检验，最长前缀匹配） |
 | | `orf` | 六框 ORF 扫描(双链, `--table`) |
 | | `codon-usage` | 密码子使用偏倚 + RSCU `--table` |
 | **系统发育** | `phylogeny` | UPGMA 树(Newick) `--method ncd\|kmer` |
 | | `ncd` | 压缩距离矩阵 |
 | **统计** | `report` | 一键报告(组成/熵/密码子/ORF) |
 | | `kmer` | k-mer 频率、条件熵、Zipf 幂律(多记录聚合 + 同组成洗牌对照) |
-| | `gc-profile` | GC 滑动窗口 |
+| | `gc-profile` | GC 滑动窗口；`--skew` (G−C)/(G+C)；`--4d` 四重简并位点限定 skew（预测基因面板） |
 | | `entropy` | 香农熵 + 自适应分段(默认排除歧义码；summary 模式逐记录统计) |
 | | `perm-entropy` | 置换熵(局部复杂度，对绝对值偏移不敏感) |
 | | `spectral-entropy` | 频谱熵 + 1/f 噪声(`--encoding raw/gc/hydrophobicity`) |
@@ -166,7 +167,7 @@ MCP Server 暴露全部工具 + Claude Skill 模板([SkillTemplate/](SkillTempla
 | | `repeat-array` | 规律间距重复阵列(CRISPR/ART/DGR 式，shuffle 显著性检验；GenBank 自动排除编码重复) |
 | | `morph-stem` | BPE 词干-后缀分解基序发现(序列统计分段，非 domain 注释) |
 | | `position-grammar` | 多序列位置特异 k-mer(保守基序) |
-| | `search` | IUPAC 模式搜索(含翻译搜索) |
+| | `search` | IUPAC 模式搜索(含翻译搜索)；`--mismatch K` 约束位错配容忍的模糊搜索 |
 | | `complement` | 反向互补链 |
 | | `wavelet` | 小波多分辨率分析 |
 | | `run-length` | 同聚物游程 |

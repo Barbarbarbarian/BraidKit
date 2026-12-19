@@ -6,7 +6,7 @@
 
 ```bash
 dotnet build                         # 全量
-dotnet test                          # 310 xunit 测试
+dotnet test                          # 335 xunit 测试
 dotnet publish BraidKit.CLI -c Release -o dist  # AOT 原生单文件
 ```
 
@@ -199,6 +199,16 @@ CLI/MCP 参数：`--simple`（回退）、`--min-anchor`（默认 16，越小越
 - **ascii/data 格式保留全矩阵守卫**（>20M cells 报错并指向 pairs/加大 step）——Sequentia `DotPlot.Compute` 的 `rows*cols` int 溢出与 O(n²) 内存是其固有代价，没修 Sequentia（需跨 BinToolkit 仓库），守卫在分析器层拦截。
 - **自比较 + join 时 `joinB = joinA`**——曾漏设导致 B 侧坐标不映射、spacer 过滤不对称（测试抓出）。两个 join 分支（fileB 有无）都要覆盖。
 
+## 猜想验证四件套（BK-12/13/14/15，2026-12-19）
+
+四条能力缺口都来自 Claude Conjectures 验证任务中"被迫 Python 手写"的环节（#30 四联体脯氨酸、#177 GC-skew 阵列），按出现频率排序落地：
+
+- **`search --mismatch K`**（BK-12）：约束位错配预算，**通配位（N 等接受任意的位置）永不计数**——"≤K 错配"叠加在 IUPAC 之上而非冲突。早退计数即可（单模式对全库，不需要种子索引）；与 `--translate` 互斥。
+- **`gc-profile --skew / --4d`**（BK-13）：`--skew` 输出 (G−C)/(G+C)。`--4d` 限定四重简并第 3 位（蛋白选择不可见，纯突变史信号）：OrfFinder 预测基因面板（双链 ORF≥300bp 带终止、最长优先贪心去重叠），**简并家族按各自读码框判定、G/C 按正链字母计**（链偏置是参考链性质）；窗口自动 ≥1kb，<4 位点/窗标 n/a。4d 家族是 GC/GG/CC/AC/GT/CG/TC/CT——**首版元组编码全错被测试抓出**（TAA/ATG 被误判为 4d），家族判定必须带边界测试。
+- **`translate --code-file`**（BK-14，变长密码子）：研究者提供 `CODON AA` 行式表（2-8 碱、U 当 T），**逐位点最长前缀优先消费**——逃逸前缀语义，精确表达 #30 的"UCU/UCC 消费第 4 碱基"混合码（全表混排 3/4-mer，不是统一 codon-len）；无匹配位出 X 并按最短码长推进；仅收具体 A/C/G/T/U。机制中立：映射即假设，工具只做确定性执行。`--slip`（程序性移码模体）明确不做——无用例、语义深水区。
+- **`msa` star 比对保守谱**（BK-15）：每条参照对中心做全局 NW（Gotoh 仿射，BLOSUM62 11+1），投影到中心列统计残基分布；按中心残基分组的"共识=该残基"计数就是 #30 的 74/77 统计。**共识 = 模态非 gap 残基**；identity = 匹配/中心长度（gap 计失配）。刻意非渐进 MSA（无 guide tree/profile-profile）——列语义由中心定义正是投影统计想要的。NW 在 BraidKit 层（`StarAlignAnalyzer.NeedlemanWunsch`，public test seam），不动 Sequentia。**首版罚分符号反了（gap 被加分→全 gap 路径）**——仿射 DP 的罚分方向必须带引擎级测试。
+- 测试注意：**纯 G/C（无 T/U）序列被 FastaReader 推断为 Protein**（IUPAC 歧义）——合成核酸测试数据要带 T，否则分析器跳过"not DNA/RNA"。
+
 ## annot（UniProt 功能注释查询）
 
 `AnnotAnalyzer` + `UniProtService.FetchAnnotationsAsync`：拉取 Swiss-Prot 人工审核的 feature 表（Domain/Region/Repeat/Motif/Chain/Peptide/Signal/Transmembrane/Active site/Binding site/Site/Disulfide bond/COMPBIAS），按类别分组的 markdown 输出。CLI `annot uniprot <id>`，MCP `protein_annot`。**定位**：域注释查询（Pfam/PROSITE 背书的事实），不是从头域预测——离线从头发现 domain 需要 profile HMM（HMMER 领地，明确不做）。MorphStem 是序列统计分段，措辞已与域注释划清界限。
@@ -229,7 +239,7 @@ CLI/MCP 参数：`--simple`（回退）、`--min-anchor`（默认 16，越小越
 ## 测试
 
 - xunit，单项目 `BraidKit.Tests/`
-- 310 测试，全部 fast（无真实网络依赖；ClinVar/Ensembl/AnnotResolver/NcbiHttpHandler 用 mock HTTP，其余纯结构）
+- 335 测试，全部 fast（无真实网络依赖；ClinVar/Ensembl/AnnotResolver/NcbiHttpHandler 用 mock HTTP，其余纯结构）
 - 覆盖所有分析器 + 数据源 + IO + Sequentia 算法
 
 ## Gitignore 注意事项
