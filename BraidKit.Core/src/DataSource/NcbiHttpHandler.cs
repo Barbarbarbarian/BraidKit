@@ -12,17 +12,20 @@ namespace BraidKit.Core.DataSource;
 /// eutils.ncbi.nlm.nih.gov query string when <c>NCBI_API_KEY</c> is set. NCBI uses a query
 /// parameter (not a header), and the key raises the rate limit from 3 req/s to 10 req/s.
 /// Mirrors the <c>BRAIDKIT_BLAST_EMAIL</c> env-var pattern.</item>
-/// <item><b>Exponential backoff retry</b>: retries 429 (rate limited), 5xx (server errors) and
-/// connection-layer failures (<see cref="HttpRequestException"/>/<see cref="IOException"/> —
+/// <item><b>Exponential backoff retry</b> (both hosts): retries 429 (rate limited), 5xx (server
+/// errors) and connection-layer failures (<see cref="HttpRequestException"/>/<see cref="IOException"/> —
 /// e.g. a middlebox resetting TLS on URLs it dislikes) up to <see cref="MaxRetries"/> times with
-/// exponential delays (1s → 2s → 4s). 4xx other than 429 are not retried (client errors that
-/// retrying won't fix). Modelled on gget's <c>_retry_with_exponential_backoff</c>.</item>
-/// <item><b>GET→POST fallback</b>: some networks kill long GET URLs at the connection layer
-/// (2026-12-18 measurement: TLS reset above ~350 chars, BK-9). When the URL reaches
-/// <see cref="PostFallbackUrlLength"/>, or when a GET attempt dies with a connection-layer
-/// failure, the request is re-sent as POST with the query string moved into a form-urlencoded
-/// body — NCBI documents POST support for exactly this case (E-utilities and Blast.cgi alike;
-/// BlastService puts whole query sequences in the URL, so it needs this just as much).</item>
+/// exponential delays (1s → 2s → 4s). 4xx other than 429 are not retried. Modelled on gget's
+/// <c>_retry_with_exponential_backoff</c>.</item>
+/// <item><b>GET→POST fallback (E-utilities only)</b>: some networks kill long GET URLs at the
+/// connection layer (2026-12-18 measurement: TLS reset above ~350 chars, BK-9). When the URL
+/// reaches <see cref="PostFallbackUrlLength"/>, or when a GET attempt dies with a
+/// connection-layer failure, the request is re-sent as POST with the query string moved into a
+/// form-urlencoded body — NCBI documents POST support for exactly this case.
+/// <b>Deliberately NOT applied to blast.ncbi.nlm.nih.gov</b> (BK-11): POST-submitted BLAST jobs
+/// were observed to sit in WAITING forever (3/3 via curl AND our conversion) while GET
+/// submissions complete in 1-2 minutes — the blast host keeps retry-only treatment until that
+/// is root-caused.</item>
 /// </list>
 ///
 /// Non-NCBI hosts pass through untouched. The handler respects the "don't mutate the shared
@@ -78,7 +81,8 @@ public sealed class NcbiHttpHandler : DelegatingHandler
 
         // api_key is an E-utilities concept; BLAST requests don't carry it.
         var outgoing = isEutils ? WithApiKey(request) : request;
-        var asPost = outgoing.Method == HttpMethod.Get &&
+        // POST fallback is eutils-only: blast POST submissions never leave the queue (BK-11).
+        var asPost = isEutils && outgoing.Method == HttpMethod.Get &&
                      outgoing.RequestUri!.AbsoluteUri.Length >= PostFallbackUrlLength;
         var delay = InitialDelay;
 
@@ -106,10 +110,11 @@ public sealed class NcbiHttpHandler : DelegatingHandler
             catch (Exception ex) when (ex is HttpRequestException or IOException)
             {
                 // Connection-layer failure — the signature of a middlebox killing the request
-                // (TLS reset on long URLs, BK-9). Retry, and escalate GET to POST: moving the
-                // parameters out of the URL is the documented workaround.
+                // (TLS reset on long URLs, BK-9). Retry; on eutils, escalate GET to POST (moving
+                // the parameters out of the URL is the documented workaround). Blast retries as
+                // GET — its POST path is off pending BK-11 root-cause.
                 if (attempt >= MaxRetries) throw;
-                asPost = outgoing.Method == HttpMethod.Get;
+                if (isEutils) asPost = outgoing.Method == HttpMethod.Get;
                 await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
                 delay *= 2;
                 continue;

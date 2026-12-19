@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.RegularExpressions;
 
@@ -21,6 +22,16 @@ public sealed class BlastService : IBlastService
     private const string BlastUrl = "https://blast.ncbi.nlm.nih.gov/Blast.cgi";
     private const string DefaultTool = "BraidKit";
     private const string EnvEmail = "BRAIDKIT_BLAST_EMAIL";
+
+    /// <summary>NCBI's hard per-request QUERY limit (MAX_QUERY_LEN). Oversized submissions are
+    /// accepted at the transport level but rejected with the placeholder RID "RTOE" — check up
+    /// front so the caller gets the split advice instead of a fake RID (BK-11).</summary>
+    public const int MaxQueryChars = 100_000;
+
+    // NCBI's error placeholder: a rejected Put returns "RID = RTOE" instead of a request ID.
+    // (Not to be confused with the legitimate "RTOE = 12" line — Request Time Of Execution —
+    // that accompanies every successful Put; the anchored RID regex keeps them apart.)
+    private const string ErrorRid = "RTOE";
 
     // NCBI's Put response body embeds the RID on its own line:
     //   RID = ABC1234567-XXXX-YYYY
@@ -50,9 +61,37 @@ public sealed class BlastService : IBlastService
 
     public async Task<string> SubmitAsync(BlastRequest request, CancellationToken ct = default)
     {
+        // Fail fast, locally: NCBI's transport accepts oversized queries and rejects them with the
+        // placeholder RID "RTOE" — from the caller's side that looks exactly like success until
+        // status returns UNKNOWN. Better to refuse before the round-trip (BK-11).
+        if (request.Query.Length > MaxQueryChars)
+            throw new InvalidOperationException(
+                $"Query is {request.Query.Length:N0} characters — NCBI's per-request limit is {MaxQueryChars:N0}. " +
+                "Split multi-FASTA input into batches under the limit and submit each separately.");
+
         var url = BuildSubmitUrl(request, _email);
-        var body = await _http.GetStringAsync(url, ct).ConfigureAwait(false);
+        string body;
+        try
+        {
+            body = await _http.GetStringAsync(url, ct).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.RequestUriTooLong)
+        {
+            // Middle zone (BK-11): queries over the server's GET-URL limit (~8 KB) but under the
+            // 100 KB QUERY limit can no longer ride the POST fallback (blast POST submissions
+            // never progress). Explain the situation instead of surfacing a bare 414.
+            throw new InvalidOperationException(
+                $"Query is {request.Query.Length:N0} characters — over the GET submission's URL limit (~8 KB) but under " +
+                $"NCBI's {MaxQueryChars:N0}-character QUERY limit. POST submission is disabled pending NCBI-side " +
+                "investigation (BK-11: POST-submitted jobs never leave the queue). Split the query into smaller batches.",
+                ex);
+        }
         var rid = ParseRid(body);
+        if (rid == ErrorRid)
+            throw new InvalidOperationException(
+                "NCBI rejected the submission (placeholder RID \"RTOE\" instead of a request ID). " +
+                $"Most common cause: QUERY over the {MaxQueryChars:N0}-character limit (this one: {request.Query.Length:N0}). " +
+                "Also check program/database names.");
         if (rid is null)
             throw new InvalidOperationException(
                 "NCBI did not return an RID. The submission may have been rejected (bad program/database, " +

@@ -89,7 +89,7 @@ braidkit blast-status ABC1234567-ENZ5W3T0001
 braidkit blast-fetch ABC1234567-ENZ5W3T0001 > result.txt
 ```
 
-NCBI 使用规范：每次请求自动带 `TOOL=BraidKit`；建议设 `BRAIDKIT_BLAST_EMAIL` 环境变量（NCBI 要求联系方式）；同 RID 轮询 ≥60s；软配额 ~100 次/24h/IP。
+NCBI 使用规范：每次请求自动带 `TOOL=BraidKit`；建议设 `BRAIDKIT_BLAST_EMAIL` 环境变量（NCBI 要求联系方式）；同 RID 轮询 ≥60s；软配额 ~100 次/24h/IP。**查询长度**：单次 QUERY 上限 100,000 字符（超限本地拒绝并提示拆分）；提交走 GET，实用上限 ~8KB（8KB-100KB 区间会得到带指引的错误——POST 通道待 NCBI 侧排查后启用）。
 
 ### 🏥 ClinVar 临床变异解读
 

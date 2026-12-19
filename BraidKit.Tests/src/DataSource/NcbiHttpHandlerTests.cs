@@ -68,11 +68,12 @@ public class NcbiHttpHandlerTests
     }
 
     [Fact]
-    public async Task Blast_Host_Long_Url_Also_Converts_To_Post_Without_Api_Key()
+    public async Task Blast_Host_Long_Url_Stays_Get_No_Api_Key()
     {
-        // BlastService puts whole query sequences in the GET URL — same middlebox failure class
-        // as eutils. The fallback must cover blast.ncbi.nlm.nih.gov too, but never inject an
-        // api_key there (that is an E-utilities-only credential).
+        // BlastService puts whole query sequences in the GET URL — but the POST fallback must NOT
+        // apply to blast.ncbi.nlm.nih.gov (BK-11): POST-submitted BLAST jobs sit in WAITING
+        // forever (observed 3/3 via curl and via this conversion), while GET submissions complete.
+        // Blast keeps retry-only treatment; also never injects an api_key (eutils-only credential).
         var longBlastUrl =
             "https://blast.ncbi.nlm.nih.gov/Blast.cgi?CMD=Put&PROGRAM=blastn&DATABASE=nt&QUERY=" +
             new string('A', 400);
@@ -83,10 +84,26 @@ public class NcbiHttpHandlerTests
         await http.GetStringAsync(longBlastUrl);
 
         var observed = Assert.Single(stub.ObservedRequests);
-        Assert.Equal(HttpMethod.Post, observed.Method);
-        Assert.Contains("CMD=Put", observed.Body);
-        Assert.DoesNotContain("api_key", observed.Body);
+        Assert.Equal(HttpMethod.Get, observed.Method);
+        Assert.Null(observed.Body);
         Assert.DoesNotContain("api_key", observed.Uri.Query);
+    }
+
+    [Fact]
+    public async Task Blast_Host_Connection_Failure_Retries_As_Get_Without_Escalation()
+    {
+        // A transient connection failure on a blast GET must retry — but as GET, never escalating
+        // to POST (the blast POST path is off pending BK-11 root-cause).
+        var url = "https://blast.ncbi.nlm.nih.gov/Blast.cgi?CMD=Put&PROGRAM=blastn&DATABASE=nt&QUERY=ACGT";
+        using var stub = new RecordingHandler(attempt =>
+            attempt == 1 ? null : Ok("RID=123"));
+        using var http = new HttpClient(new NcbiHttpHandler("", stub) { InitialDelay = TimeSpan.FromMilliseconds(1) });
+
+        var body = await http.GetStringAsync(url);
+
+        Assert.Equal("RID=123", body);
+        Assert.Equal(2, stub.ObservedRequests.Count);
+        Assert.All(stub.ObservedRequests, o => Assert.Equal(HttpMethod.Get, o.Method));
     }
 
     [Fact]

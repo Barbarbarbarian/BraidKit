@@ -6,7 +6,7 @@
 
 ```bash
 dotnet build                         # 全量
-dotnet test                          # 306 xunit 测试
+dotnet test                          # 310 xunit 测试
 dotnet publish BraidKit.CLI -c Release -o dist  # AOT 原生单文件
 ```
 
@@ -39,7 +39,7 @@ Sequentia 已是 BraidKit 仓库内的实际文件（不再是符号链接）。
 **`NcbiHttpHandler`**（`DataSource/NcbiHttpHandler.cs`，`DelegatingHandler` 子类）：
 - **注入 `NCBI_API_KEY`**：从环境变量读（和 `BRAIDKIT_BLAST_EMAIL` 模式一致）。仅当 host 是 `eutils.ncbi.nlm.nih.gov` 时，在请求 URL 追加 `api_key=...` 参数。NCBI 用 query param 不是 header。提升限流从 3 req/s 到 10 req/s。
 - **指数退避重试**：对 429（限流）、5xx（服务器错误）和连接层失败（`HttpRequestException`/`IOException`——中间件 TLS 重置的表象）重试，最多 3 次，初始延迟 1s，倍数 2（1s→2s→4s）。4xx（除 429）不重试。参考 gget 的 `_retry_with_exponential_backoff`。
-- **GET→POST 自动回退**（BK-9）：GET URL ≥ `PostFallbackUrlLength`（默认 300，低于实测死点 350、也低于 NCBI 官方"~500 改 POST"建议）时，query 参数原样移入 form-urlencoded body 重发；GET 在重试路上遇连接层失败也升级为 POST（把参数挪出 URL 正是官方 workaround）。NCBI 全端点支持 POST。每次尝试重建请求体（POST content 不可重发）。host 覆盖 `eutils` + `blast.ncbi.nlm.nih.gov`（api_key 仅 eutils 注入）。922 字符 esearch URL 实测经回退成功。
+- **GET→POST 自动回退**（BK-9，**仅 eutils**）：GET URL ≥ `PostFallbackUrlLength`（默认 300，低于实测死点 350、也低于 NCBI 官方"~500 改 POST"建议）时，query 参数原样移入 form-urlencoded body 重发；GET 在重试路上遇连接层失败也升级为 POST（把参数挪出 URL 正是官方 workaround）。每次尝试重建请求体（POST content 不可重发）。922 字符 esearch URL 实测经回退成功。**⚠️ blast host 明确不参与 POST 回退**（BK-11）：POST 提交的 BLAST 任务 3/3（curl 与本转换各占）卡 WAITING 60+ 分钟不入队，GET 对照 1-2 分钟完成——blast 只保留 429/5xx/连接层重试（重试仍为 GET，不升级），直到根因查明。曾把 eutils 的中间件杀伤外推到 blast host 是没实测的过度泛化。
 - **装配方式**：`ServiceFactory.Create(db, handler)` / `CreateClinVarService(handler)` / `CreateBlastService(handler, timeout)` 的 handler 重载会为 NCBI 服务（NcbiService + ClinVarService + BlastService）自动叠加 `NcbiHttpHandler`，其他服务直接用传入的 handler。CLI/MCP 调用方改用 handler 重载（传 `HttpClientHandler`/`SocketsHttpHandler`）。旧的 `Create(db, HttpClient)` / `CreateBlastService(HttpClient)` 重载保留向后兼容，但 NCBI 分支会用自己的 client+handler（HttpClient 不支持运行时改 handler）——MCP 的 BLAST singleton（自带 5 分钟 timeout）继续走旧重载。
 - **⚠️ timeout 必须经 `Create` / `CreateBlastService` 的 `timeout` 参数传入**（重载都支持，2026-06 第二轮实测教训）：NCBI 分支总是自建 client，调用方在自己 client 上设的 `Timeout` 对 NCBI 请求**无效**——曾导致 CLI `--timeout 900` 完全不生效（固定 100s 死）。存在但无效的参数比没有更危险。CLI 侧 `blast-submit`/`blast-fetch` 现有 `--timeout`（默认 300s，与 fetch-seq 对齐，BK-7）。
 - **遵守 CBioPortal Timeout 事件确立的"不改共享 HttpClient 状态"原则**——用 `DelegatingHandler` 而非改 Timeout 等属性。
@@ -110,8 +110,10 @@ NCBI BLAST 是**异步作业**：提交返回 RID → 轮询状态 → 就绪取
 
 - 接口 `IBlastService`（`DataSource/IBlastService.cs`）：`SubmitAsync → RID`、`GetStatusAsync → BlastStatus`、`FetchAsync → Text 报告原文`
 - 实现单一端点 `https://blast.ncbi.nlm.nih.gov/Blast.cgi`，由 `CMD=Put|Get` 驱动
-- 构造通过 `ServiceFactory.CreateBlastService(http)`（handler 重载 `(handler, timeout)` 供 CLI 用，会叠加 `NcbiHttpHandler`——submit 把整条 query 放 GET URL，需要 BK-9 的 POST 回退保护；MCP singleton 继续用 HttpClient 重载）（**不**在 `KnownDatabases` / `Create(db,...)` switch 里——BLAST 不是"按 ID 取序列"）
+- 构造通过 `ServiceFactory.CreateBlastService(http)`（handler 重载 `(handler, timeout)` 供 CLI 用，会叠加 `NcbiHttpHandler`——只获得 429/5xx/连接层**重试**，无 POST 回退，见上；MCP singleton 继续用 HttpClient 重载）（**不**在 `KnownDatabases` / `Create(db,...)` switch 里——BLAST 不是"按 ID 取序列"）
 - HttpClient 生命周期同其他服务（CLI per-call、MCP singleton）
+
+**查询长度三段位**（BK-11）：>100,000 字符（NCBI `MAX_QUERY_LEN`）→ 本地预检拒绝并提示拆分；~8KB-100KB → GET 414 转带指引错误（中间地带：POST 通道待查）；≤~8KB → GET 正常提交。**`SubmitAsync` 拒绝占位 RID `RTOE`**——NCBI 对被拒提交返回 `RID = RTOE`（易与正常响应的 `RTOE = 12` 估计秒数行混淆，锚定行首的 RID 正则天然区分）；历史上 242KB 查询拿到假 RID "成功"，直到 status UNKNOWN 才暴露。
 
 **关键设计：无状态 + RID 是调用方状态**。`BlastService` 不缓存 RID、不做服务端节流、不做轮询。这是刻意的——让 AI Agent 拿到 RID 后能去干别的事，过一会（甚至换进程/跨上下文压缩）再来 status/fetch。
 
@@ -227,7 +229,7 @@ CLI/MCP 参数：`--simple`（回退）、`--min-anchor`（默认 16，越小越
 ## 测试
 
 - xunit，单项目 `BraidKit.Tests/`
-- 306 测试，全部 fast（无真实网络依赖；ClinVar/Ensembl/AnnotResolver/NcbiHttpHandler 用 mock HTTP，其余纯结构）
+- 310 测试，全部 fast（无真实网络依赖；ClinVar/Ensembl/AnnotResolver/NcbiHttpHandler 用 mock HTTP，其余纯结构）
 - 覆盖所有分析器 + 数据源 + IO + Sequentia 算法
 
 ## Gitignore 注意事项

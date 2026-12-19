@@ -224,6 +224,66 @@ public class BlastServiceTests
     public void IsHtmlErrorResponse_EmptyString_IsNotError()
         => Assert.False(BlastService.IsHtmlErrorResponse(""));
 
+    // ── SubmitAsync: oversized query + RTOE placeholder (BK-11) ──
+
+    [Fact]
+    public async Task SubmitAsync_RejectsOversizedQuery_Locally()
+    {
+        // NCBI's transport accepts oversized queries and answers with the placeholder RID
+        // "RTOE" — the caller then waits on a job that never existed. The pre-check refuses
+        // before the round-trip, with the split advice.
+        using var http = new HttpClient(new ExplodingHandler()); // would fail loudly if called
+        var svc = new BlastService(http, "u@e.org");
+        var request = NewRequest(query: new string('M', BlastService.MaxQueryChars + 1));
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.SubmitAsync(request));
+
+        Assert.Contains("100,000", ex.Message);
+        Assert.Contains("Split", ex.Message);
+    }
+
+    [Fact]
+    public async Task SubmitAsync_RtoePlaceholder_ThrowsInsteadOfReturningFakeRid()
+    {
+        // What NCBI returns when the submission is rejected (observed with a 242,595-char
+        // multi-FASTA: "RID: RTOE" looked like success until status returned UNKNOWN).
+        var rejection = """
+            <?xml version="1.0"?>
+            <!--
+            QBLASTInfoBlock
+            -->
+            RID = RTOE
+            Message:100000
+            """;
+        using var http = new HttpClient(new StubHandler(_ => (System.Net.HttpStatusCode.OK, rejection)));
+        var svc = new BlastService(http, "u@e.org");
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.SubmitAsync(NewRequest()));
+
+        Assert.Contains("RTOE", ex.Message);
+        Assert.Contains("100,000", ex.Message);
+    }
+
+    [Fact]
+    public async Task SubmitAsync_NormalResponse_ReturnsRid()
+    {
+        // Regression companion: a normal Put response (RID + the legit RTOE seconds-estimate
+        // line) must still parse to the real RID — the placeholder rejection must not
+        // over-match the "RTOE = 12" line.
+        var ok = """
+            <?xml version="1.0"?>
+            <!--
+            QBLASTInfoBlock
+            -->
+            RID = ABC1234567-ENZ5W3T0001
+            RTOE = 12
+            """;
+        using var http = new HttpClient(new StubHandler(_ => (System.Net.HttpStatusCode.OK, ok)));
+        var svc = new BlastService(http, "u@e.org");
+
+        Assert.Equal("ABC1234567-ENZ5W3T0001", await svc.SubmitAsync(NewRequest()));
+    }
+
     // ── service ctor / factory wiring ──
 
     [Fact]
@@ -232,6 +292,23 @@ public class BlastServiceTests
         using var http = new HttpClient();
         var svc = ServiceFactory.CreateBlastService(http);
         Assert.IsType<BlastService>(svc);
+    }
+
+    /// <summary>Returns a fixed response body for any request; fails the test if reached.</summary>
+    private sealed class ExplodingHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            throw new InvalidOperationException("network must not be reached by the pre-check");
+    }
+
+    /// <summary>Serves a fixed (status, body) pair for every request.</summary>
+    private sealed class StubHandler(Func<Uri, (System.Net.HttpStatusCode Code, string Body)> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var (code, body) = respond(request.RequestUri!);
+            return Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(body) });
+        }
     }
 
     // ── helpers ──
