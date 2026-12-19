@@ -9,10 +9,15 @@ public static class SearchAnalyzer
 {
     private static readonly byte[][] IupacExpand = BuildIupacExpand();
 
-    public static string Analyze(string filePath, string pattern, bool includeReverse = false, int start = 0, int end = 0, bool cds = false, bool translate = false, int frame = 0)
+    public static string Analyze(string filePath, string pattern, bool includeReverse = false, int start = 0, int end = 0, bool cds = false, bool translate = false, int frame = 0, int mismatch = 0)
     {
         var err = ErrorResult.ValidateFile(filePath);
         if (err is not null) return err;
+
+        if (mismatch < 0)
+            return $"Error: --mismatch must be >= 0 (got {mismatch}).";
+        if (translate && mismatch > 0)
+            return "Error: --mismatch is not supported together with --translate (protein patterns).";
 
         try
         {
@@ -34,18 +39,19 @@ public static class SearchAnalyzer
                 }
 
                 sb.AppendLine($"# {record.Header ?? record.Type.ToString()}");
-                sb.AppendLine($"Pattern: {pattern}  Length: {queryBytes.Length}");
+                sb.AppendLine($"Pattern: {pattern}  Length: {queryBytes.Length}" +
+                    (mismatch > 0 ? $"  Max mismatches: {mismatch} (wildcard positions never count)" : ""));
                 sb.AppendLine($"Include reverse complement: {includeReverse}");
                 sb.AppendLine();
 
-                SearchInSequence(sb, record, expanded, queryBytes.Length, pattern, "+");
+                SearchInSequence(sb, record, expanded, queryBytes.Length, pattern, "+", mismatch);
 
                 if (includeReverse)
                 {
                     var rcPattern = NucleotideHelper.GetReverseComplement(queryBytes);
                     var rcExpanded = ExpandPattern(rcPattern);
                     var rcStr = NucleotideHelper.ToString(rcPattern, record.Type);
-                    SearchInSequence(sb, record, rcExpanded, rcPattern.Length, $"{rcStr} (rev-comp)", "+");
+                    SearchInSequence(sb, record, rcExpanded, rcPattern.Length, $"{rcStr} (rev-comp)", "+", mismatch);
                 }
 
                 sb.AppendLine();
@@ -177,12 +183,12 @@ public static class SearchAnalyzer
     }
 
     private static void SearchInSequence(StringBuilder sb, SequenceRecord record,
-        byte[][] expanded, int patternLen, string patternDesc, string strand)
+        byte[][] expanded, int patternLen, string patternDesc, string strand, int mismatch)
     {
         var hits = new List<int>();
         for (int i = 0; i <= record.Length - patternLen; i++)
         {
-            if (MatchesAt(record.Sequence, i, expanded, patternLen))
+            if (MatchesAt(record.Sequence, i, expanded, patternLen, mismatch))
                 hits.Add(i);
         }
 
@@ -214,12 +220,24 @@ public static class SearchAnalyzer
             sb.AppendLine($"  ... and {hits.Count - 50} more hits");
     }
 
-    private static bool MatchesAt(ReadOnlySpan<byte> seq, int pos, byte[][] expanded, int len)
+    /// <summary>
+    /// Match at one position with a mismatch budget (BK-12). A position counts against the budget
+    /// only when the pattern constrains it (a concrete base or IUPAC set) and the sequence base
+    /// falls outside that set — wildcard positions that accept anything (N) never count, so
+    /// "≤k mismatches" layers on top of IUPAC wildcards rather than fighting them. Early exit
+    /// once the budget is exceeded.
+    /// </summary>
+    private static bool MatchesAt(ReadOnlySpan<byte> seq, int pos, byte[][] expanded, int len, int maxMismatch)
     {
+        var mismatches = 0;
         for (int i = 0; i < len; i++)
         {
             if (!expanded[i].Contains(seq[pos + i]))
-                return false;
+            {
+                mismatches++;
+                if (mismatches > maxMismatch)
+                    return false;
+            }
         }
         return true;
     }

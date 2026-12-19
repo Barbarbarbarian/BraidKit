@@ -859,11 +859,13 @@ var searchSeqPatternArg = new Argument<string>("pattern") { Description = "IUPAC
 var searchSeqRcOpt = new Option<bool>("--include-reverse", "-r") { DefaultValueFactory = _ => false, Description = "Also search reverse complement" };
 var searchSeqTranslateOpt = new Option<bool>("--translate", "-t") { DefaultValueFactory = _ => false, Description = "Search in translated protein (pattern = amino acid letters)" };
 var searchSeqFrameOpt = new Option<int>("--frame", "-f") { DefaultValueFactory = _ => EnvInt("BRAIDKIT_FRAME", 1), Description = "Reading frame for --translate (1, 2, or 3) [env: BRAIDKIT_FRAME=1]" };
+var searchSeqMismatchOpt = new Option<int>("--mismatch") { DefaultValueFactory = _ => 0, Description = "Allow up to K mismatches at constrained pattern positions (IUPAC wildcards never count; not combinable with --translate)" };
 searchSeqCmd.Arguments.Add(searchSeqFileArg);
 searchSeqCmd.Arguments.Add(searchSeqPatternArg);
 searchSeqCmd.Options.Add(searchSeqRcOpt);
 searchSeqCmd.Options.Add(searchSeqTranslateOpt);
 searchSeqCmd.Options.Add(searchSeqFrameOpt);
+searchSeqCmd.Options.Add(searchSeqMismatchOpt);
 searchSeqCmd.Options.Add(regionStartOpt);
 searchSeqCmd.Options.Add(regionEndOpt);
 searchSeqCmd.Options.Add(cdsOpt);
@@ -877,7 +879,8 @@ searchSeqCmd.SetAction(parseResult =>
     var cds = parseResult.GetValue(cdsOpt);
     var translate = parseResult.GetValue(searchSeqTranslateOpt);
     var frame = parseResult.GetValue(searchSeqFrameOpt) - 1;
-    Console.WriteLine(SearchAnalyzer.Analyze(file, pattern, rc, start, end, cds: cds, translate: translate, frame: frame));
+    var mismatch = parseResult.GetValue(searchSeqMismatchOpt);
+    Console.WriteLine(SearchAnalyzer.Analyze(file, pattern, rc, start, end, cds: cds, translate: translate, frame: frame, mismatch: mismatch));
 });
 rootCmd.Subcommands.Add(searchSeqCmd);
 

@@ -396,7 +396,7 @@ internal class SequenceTools
         => McpOutput.Truncate(GcProfileAnalyzer.Analyze(filePath, windowSize, step, start, end, cds: cds));
 
     [McpServerTool]
-    [Description("在序列中搜索 IUPAC 模式（支持模糊碱基：N=任意, R=A/G, Y=C/T 等）。translate=true 时在翻译后的蛋白质中搜索氨基酸模式。")]
+    [Description("在序列中搜索 IUPAC 模式（支持模糊碱基：N=任意, R=A/G, Y=C/T 等）。mismatch>0 允许约束位合计 ≤K 错配（通配位不计，近似模体发现）。translate=true 时在翻译后的蛋白质中搜索氨基酸模式（不支持 mismatch）。")]
     public string Search(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("IUPAC 搜索模式（如 ATG, ATR, NATG）。translate 时为氨基酸字母（如 M, KEL）")] string pattern,
@@ -405,8 +405,9 @@ internal class SequenceTools
         [Description("区域结束（1-based，0=全序列）")] int end = 0,
         [Description("在翻译后的蛋白质中搜索")] bool translate = false,
         [Description("翻译阅读框（1/2/3），translate=true 时使用")] int frame = 1,
-        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
-        => McpOutput.Truncate(SearchAnalyzer.Analyze(filePath, pattern, includeReverse, start, end, cds, translate, frame - 1));
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false,
+        [Description("约束位最大错配数（通配位不计；近似模体发现，如 TCAAA-N9-TTTGA ≤1 错配）")] int mismatch = 0)
+        => McpOutput.Truncate(SearchAnalyzer.Analyze(filePath, pattern, includeReverse, start, end, cds, translate, frame - 1, mismatch));
 
     [McpServerTool]
     [Description("序列哈希指纹。用于去重和快速比对筛选。")]
