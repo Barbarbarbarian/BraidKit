@@ -765,10 +765,12 @@ var transFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ fil
 var transFrameOpt = new Option<int>("--frame", "-f") { DefaultValueFactory = _ => EnvInt("BRAIDKIT_FRAME", 1), Description = "Reading frame (1, 2, or 3) [env: BRAIDKIT_FRAME=1]" };
 var transAllOpt = new Option<bool>("--all-frames", "-a") { DefaultValueFactory = _ => false, Description = "Translate all 6 frames" };
 var tableOpt = new Option<int>("--table") { DefaultValueFactory = _ => 0, Description = "NCBI genetic-code table (1=standard, 2=vertebrate mito). 0 = auto (GenBank /transl_table= or standard)" };
+var transCodeFileOpt = new Option<string?>("--code-file") { Description = "Custom variable-length code table (file of \"CODON AA\" lines; longest-match consumption — hypothesis testing, e.g. quadruplet codes). Conflicts with --table" };
 transCmd.Arguments.Add(transFileArg);
 transCmd.Options.Add(transFrameOpt);
 transCmd.Options.Add(transAllOpt);
 transCmd.Options.Add(tableOpt);
+transCmd.Options.Add(transCodeFileOpt);
 transCmd.Options.Add(regionStartOpt);
 transCmd.Options.Add(regionEndOpt);
 transCmd.Options.Add(cdsOpt);
@@ -781,7 +783,8 @@ transCmd.SetAction(parseResult =>
     var end = parseResult.GetValue(regionEndOpt);
     var cds = parseResult.GetValue(cdsOpt);
     var table = parseResult.GetValue(tableOpt);
-    Console.WriteLine(TranslateAnalyzer.Analyze(file, frame, all, start, end, cds: cds, table: table));
+    var codeFile = parseResult.GetValue(transCodeFileOpt);
+    Console.WriteLine(TranslateAnalyzer.Analyze(file, frame, all, start, end, cds: cds, table: table, codeFile: codeFile));
 });
 rootCmd.Subcommands.Add(transCmd);
 

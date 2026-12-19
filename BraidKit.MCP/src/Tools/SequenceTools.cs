@@ -359,8 +359,10 @@ internal class SequenceTools
         [Description("翻译全部 6 框")] bool allFrames = false,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
         [Description("区域结束（1-based，0=全序列）")] int end = 0,
-        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
-        => McpOutput.Truncate(TranslateAnalyzer.Analyze(filePath, frame - 1, allFrames, start, end, cds: cds));
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false,
+        [Description("NCBI 遗传密码表号（0=自动）")] int table = 0,
+        [Description("自定义变长密码子表文件路径（每行 CODON AA，最长前缀匹配消费——假设检验用，如四联体码）")] string? codeFile = null)
+        => McpOutput.Truncate(TranslateAnalyzer.Analyze(filePath, frame - 1, allFrames, start, end, cds: cds, table: table, codeFile: codeFile));
 
     [McpServerTool]
     [Description("查找开放阅读框（ORF）。扫描全部 6 个阅读框，寻找起始密码子到终止密码子之间的区域。")]
