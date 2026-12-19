@@ -910,6 +910,35 @@ fpCmd.SetAction(parseResult =>
 });
 rootCmd.Subcommands.Add(fpCmd);
 
+// --- msa ---
+// Star alignment against a hub: every reference is globally aligned to the center sequence
+// (Needleman-Wunsch, BLOSUM62), then per-hub-position residue tallies answer "what do the
+// references put on this column" — the cross-reference invariant-site statistic (BK-15).
+var msaCmd = new Command("msa", "Star-alignment conservation profile (hub vs reference panel)");
+var msaCenterArg = new Argument<string>("center-file") { Description = "Hub sequence (protein FASTA; first record used)" };
+var msaRefsArg = new Argument<string>("refs-file") { Description = "Reference panel (multi-record protein FASTA)" };
+var msaGapOpenOpt = new Option<int>("--gap-open") { DefaultValueFactory = _ => 11, Description = "Gap open penalty (BLOSUM62 convention)" };
+var msaGapExtOpt = new Option<int>("--gap-extend") { DefaultValueFactory = _ => 1, Description = "Gap extend penalty" };
+var msaBottomOpt = new Option<int>("--bottom") { DefaultValueFactory = _ => 20, Description = "Show the N least-conserved positions" };
+var msaFullOpt = new Option<bool>("--full") { Description = "Print every hub position" };
+msaCmd.Arguments.Add(msaCenterArg);
+msaCmd.Arguments.Add(msaRefsArg);
+msaCmd.Options.Add(msaGapOpenOpt);
+msaCmd.Options.Add(msaGapExtOpt);
+msaCmd.Options.Add(msaBottomOpt);
+msaCmd.Options.Add(msaFullOpt);
+msaCmd.SetAction(parseResult =>
+{
+    var centerFile = parseResult.GetValue(msaCenterArg)!;
+    var refsFile = parseResult.GetValue(msaRefsArg)!;
+    var gapOpen = parseResult.GetValue(msaGapOpenOpt);
+    var gapExt = parseResult.GetValue(msaGapExtOpt);
+    var bottom = parseResult.GetValue(msaBottomOpt);
+    var full = parseResult.GetValue(msaFullOpt);
+    Console.WriteLine(StarAlignAnalyzer.Analyze(centerFile, refsFile, gapOpen, gapExt, bottom, full));
+});
+rootCmd.Subcommands.Add(msaCmd);
+
 // --- morph-stem ---
 var msCmd = new Command("morph-stem", "Stem-suffix decomposition for motif discovery (via BPE tokenization)");
 var msFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };

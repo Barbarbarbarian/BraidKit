@@ -283,8 +283,18 @@ internal class SequenceTools
         => McpOutput.Truncate(BpeAnalyzer.Analyze(filePath, vocabSize, topN, start, end, cds: cds));
 
     [McpServerTool]
-    [Description("Dot Plot 比较。生成两条序列的二维相似度矩阵，可视化同源区域和重复结构。format=pairs 直接列出 top-N 高相似窗口对（坐标+identity）——定位 diverged 重复对（如 DGR TR/VR）比 ASCII 矩阵可靠；join=true 拼接多 record（150N 间隔）跨 contig 比较。")]
-    public string DotPlot(
+    [Description("星式比对保守谱：每条参照全局比对到中心序列（Needleman-Wunsch，BLOSUM62），逐中心位点统计参照残基分布——回答\"参照面板在该列放什么\"（跨参照不变位点统计）。按中心残基分组给出共识匹配数（如 P 位点 74/77 共识=P）。")]
+    public string Msa(
+        [Description("中心（hub）序列文件，蛋白 FASTA，取首条")] string centerFilePath,
+        [Description("参照面板文件，多记录蛋白 FASTA")] string refsFilePath,
+        [Description("gap open 罚分（默认 11）")] int gapOpen = 11,
+        [Description("gap extend 罚分（默认 1）")] int gapExtend = 1,
+        [Description("显示最不保守的 N 个位点（默认 20）")] int bottom = 20,
+        [Description("打印全部中心位点")] bool full = false)
+        => McpOutput.Truncate(StarAlignAnalyzer.Analyze(centerFilePath, refsFilePath, gapOpen, gapExtend, bottom, full));
+
+    [McpServerTool]
+    [Description("Dot Plot 比较。生成两条序列的二维相似度矩阵，可视化同源区域和重复结构。format=pairs 直接列出 top-N 高相似窗口对（坐标+identity）——定位 diverged 重复对（如 DGR TR/VR）比 ASCII 矩阵可靠；join=true 拼接多 record（150N 间隔）跨 contig 比较。")]    public string DotPlot(
         [Description("第一条序列的 FASTA/FASTQ 文件路径")] string fileA,
         [Description("第二条序列文件（省略则自比较）")] string? fileB = null,
         [Description("滑动窗口大小（默认 100）")] int windowSize = 100,
