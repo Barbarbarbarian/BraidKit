@@ -830,13 +830,17 @@ codonCmd.SetAction(parseResult =>
 rootCmd.Subcommands.Add(codonCmd);
 
 // --- gc-profile ---
-var gcCmd = new Command("gc-profile", "GC content sliding window profile");
+var gcCmd = new Command("gc-profile", "GC content / GC skew sliding window profile");
 var gcFileArg = new Argument<string>("file") { Description = "FASTA/FASTQ file path" };
 var gcWinOpt = new Option<int>("--window", "-w") { DefaultValueFactory = _ => 0, Description = "Window size (0 = auto)" };
 var gcStepOpt = new Option<int>("--step", "-s") { DefaultValueFactory = _ => 0, Description = "Step size (0 = auto)" };
+var gcSkewOpt = new Option<bool>("--skew") { Description = "GC skew (G-C)/(G+C) instead of GC% — strand-bias / replication-origin signal" };
+var gc4dOpt = new Option<bool>("--4d") { Description = "Skew restricted to four-fold degenerate 3rd positions of predicted genes (immune to protein-level selection; auto window >= 1kb)" };
 gcCmd.Arguments.Add(gcFileArg);
 gcCmd.Options.Add(gcWinOpt);
 gcCmd.Options.Add(gcStepOpt);
+gcCmd.Options.Add(gcSkewOpt);
+gcCmd.Options.Add(gc4dOpt);
 gcCmd.Options.Add(regionStartOpt);
 gcCmd.Options.Add(regionEndOpt);
 gcCmd.Options.Add(cdsOpt);
@@ -845,10 +849,12 @@ gcCmd.SetAction(parseResult =>
     var file = parseResult.GetValue(gcFileArg)!;
     var win = parseResult.GetValue(gcWinOpt);
     var step = parseResult.GetValue(gcStepOpt);
+    var skew = parseResult.GetValue(gcSkewOpt);
+    var fourD = parseResult.GetValue(gc4dOpt);
     var start = parseResult.GetValue(regionStartOpt);
     var end = parseResult.GetValue(regionEndOpt);
     var cds = parseResult.GetValue(cdsOpt);
-    Console.WriteLine(GcProfileAnalyzer.Analyze(file, win, step, start, end, cds: cds));
+    Console.WriteLine(GcProfileAnalyzer.Analyze(file, win, step, start, end, cds: cds, skew: skew, fourD: fourD));
 });
 rootCmd.Subcommands.Add(gcCmd);
 

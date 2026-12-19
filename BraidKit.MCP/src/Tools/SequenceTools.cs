@@ -385,15 +385,17 @@ internal class SequenceTools
         => McpOutput.Truncate(CodonUsageAnalyzer.Analyze(filePath, frame - 1, start, end, cds: cds, table: table));
 
     [McpServerTool]
-    [Description("GC 含量滑动窗口剖面。")]
+    [Description("GC 含量滑动窗口剖面。skew=true 输出 GC skew (G-C)/(G+C)（链偏置/复制起点信号）；fourD=true 限定四重简并位点（蛋白选择不可见，纯突变史信号，自动窗口 ≥1kb）。")]
     public string GcProfile(
         [Description("FASTA/FASTQ 文件路径")] string filePath,
         [Description("窗口大小（0=自动）")] int windowSize = 0,
         [Description("步长（0=自动）")] int step = 0,
         [Description("区域起始（1-based，0=全序列）")] int start = 0,
         [Description("区域结束（1-based，0=全序列）")] int end = 0,
-        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false)
-        => McpOutput.Truncate(GcProfileAnalyzer.Analyze(filePath, windowSize, step, start, end, cds: cds));
+        [Description("自动检测编码区（最长 ORF，裁剪 UTR）")] bool cds = false,
+        [Description("GC skew (G-C)/(G+C) 替代 GC%")] bool skew = false,
+        [Description("skew 限定四重简并第 3 位（预测基因面板，自动窗口 ≥1kb）")] bool fourD = false)
+        => McpOutput.Truncate(GcProfileAnalyzer.Analyze(filePath, windowSize, step, start, end, cds: cds, skew: skew, fourD: fourD));
 
     [McpServerTool]
     [Description("在序列中搜索 IUPAC 模式（支持模糊碱基：N=任意, R=A/G, Y=C/T 等）。mismatch>0 允许约束位合计 ≤K 错配（通配位不计，近似模体发现）。translate=true 时在翻译后的蛋白质中搜索氨基酸模式（不支持 mismatch）。")]
